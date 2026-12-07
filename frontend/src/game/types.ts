@@ -1,0 +1,217 @@
+export type CharacterId = 'lin_dad' | 'lin_salmon' | 'lin_enyu';
+
+export type WeaponId = string;
+
+export type WeaponPattern =
+  | 'whip'
+  | 'fire_zone'
+  | 'fan_arrow'
+  | 'lightning'
+  | 'gravity_arc'
+  | 'orbital'
+  | 'aura_anvil'
+  | 'bounce'
+  | 'trident'
+  | 'scythe_ring'
+  | 'turret_burst'
+  | 'poison_zone'
+  | 'split_bounce'
+  | 'homing_burst'
+  | 'spiral_storm'
+  | 'laser_spin'
+  | 'meteor_rain'
+  | 'nova_cross';
+
+export type WeaponIconShape =
+  | 'sword'
+  | 'staff'
+  | 'bow'
+  | 'laser'
+  | 'tnt'
+  | 'creeper'
+  | 'anvil'
+  | 'boomerang'
+  | 'trident'
+  | 'scythe'
+  | 'turret'
+  | 'potion'
+  | 'slime'
+  | 'crystal';
+
+export type ItemId = 'revive' | 'heal' | 'invincible' | 'freeze' | 'magnet';
+
+export type UpgradeKey =
+  | 'max_hp'
+  | 'attack'
+  | 'move_speed'
+  | 'pickup_range'
+  | 'start_gold'
+  | 'xp_gain';
+
+export interface PlayerUpgrades {
+  max_hp: number;
+  attack: number;
+  move_speed: number;
+  pickup_range: number;
+  start_gold: number;
+  xp_gain: number;
+}
+
+export interface RunRecord {
+  stage_id: number;
+  character_id: CharacterId;
+  partner_id: CharacterId;
+  survived_seconds: number;
+  kills: number;
+  gold_earned: number;
+  cleared: number;
+  killed_dino: number;
+  created_at: string;
+}
+
+export interface PlayerProfile {
+  username: string;
+  gold: number;
+  unlocked_stages: number[];
+  upgrades: PlayerUpgrades;
+  discovered_weapons: WeaponId[];
+  total_kills: number;
+  total_runs: number;
+  dino_kills: number;
+  has_mid_run_save: boolean;
+  mid_run_saved_at: string | null;
+  recent_records: RunRecord[];
+}
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  title: string;
+  personality: string;
+  specialText: string;
+  partnerText: string;
+  primaryColor: string;
+  accentColor: string;
+  skinColor: string;
+  hairColor: string;
+  starterWeapon: WeaponId;
+}
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  styleTag: string;
+  description: string;
+  isSuper: boolean;
+  color: string;
+  accentColor: string;
+  baseDamage: number;
+  baseCooldown: number; // seconds
+  range: number;
+  pattern: WeaponPattern;
+  iconShape: WeaponIconShape;
+  slow?: boolean;
+  recipe?: [WeaponId, WeaponId];
+}
+
+export interface WeaponInstance {
+  uid: string;
+  id: WeaponId;
+  level: number; // 1 to 5
+  cooldownTimer: number;
+}
+
+export interface ItemDef {
+  id: ItemId;
+  name: string;
+  shortName: string;
+  description: string;
+  color: string;
+  accentColor: string;
+  autoTrigger?: boolean;
+}
+
+export interface StageDef {
+  id: number;
+  name: string;
+  subtitle: string;
+  themeColor: string;
+  tileA: string;
+  tileB: string;
+  tileAccent: string;
+  difficultyMult: number;
+  goldMult: number;
+  description: string;
+}
+
+export interface LevelUpChoice {
+  uid: string;
+  weaponId: WeaponId;
+  displayLevel: number;
+  isBonusGold?: boolean;
+  goldAmount?: number;
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  gold: number;
+  kills: number;
+  elapsedSeconds: number;
+  stageDuration: number; // 900s = 15 minutes
+  waveTier: number; // 1 to 5 (upgrades every 3 minutes)
+  waveName: string;
+  stageCleared: boolean;
+  dinoActive: boolean;
+  dinoHp: number;
+  dinoMaxHp: number;
+  dinoKilled: boolean;
+  weapons: WeaponInstance[];
+  items: (ItemId | null)[];
+  ultCooldown: number;
+  ultMaxCooldown: number;
+  hasActiveUlt: boolean;
+  invincibleTimer: number;
+  freezeTimer: number;
+  pendingLevelUps: number;
+  levelUpChoices: LevelUpChoice[] | null;
+  bannerMessage: string | null;
+  paused: boolean;
+  gameOver: boolean;
+  gameOverReason: string;
+  discoveredWeapons: WeaponId[];
+  speedMult: number;
+}
+
+export interface SerializableMidRunState {
+  version: number;
+  stageId: number;
+  characterId: CharacterId;
+  partnerId: CharacterId;
+  playerX: number;
+  playerY: number;
+  partnerX: number;
+  partnerY: number;
+  hp: number;
+  maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  gold: number;
+  kills: number;
+  elapsedSeconds: number;
+  stageCleared: boolean;
+  dinoActive: boolean;
+  dinoHp: number;
+  dinoMaxHp: number;
+  dinoKilled: boolean;
+  weapons: WeaponInstance[];
+  items: (ItemId | null)[];
+  ultCooldown: number;
+  invincibleTimer: number;
+  freezeTimer: number;
+  discoveredWeapons: WeaponId[];
+}

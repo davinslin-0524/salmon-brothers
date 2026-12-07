@@ -1,0 +1,373 @@
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "salmon_brothers.db")
+
+DEFAULT_UPGRADES = {
+    "max_hp": 0,        # +1 max HP per level (max 10)
+    "attack": 0,        # +10% weapon damage per level (max 10)
+    "move_speed": 0,    # +6% move speed per level (max 8)
+    "pickup_range": 0,  # +15% pickup radius per level (max 8)
+    "start_gold": 0,    # +30 starting gold per level (max 10)
+    "xp_gain": 0,       # +10% XP gain per level (max 8)
+}
+
+UPGRADE_CONFIG = {
+    "max_hp": {"max_level": 10, "base_cost": 80, "step": 60},
+    "attack": {"max_level": 10, "base_cost": 100, "step": 80},
+    "move_speed": {"max_level": 8, "base_cost": 90, "step": 70},
+    "pickup_range": {"max_level": 8, "base_cost": 70, "step": 55},
+    "start_gold": {"max_level": 10, "base_cost": 110, "step": 85},
+    "xp_gain": {"max_level": 8, "base_cost": 120, "step": 95},
+}
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS player_saves (
+            user_id INTEGER PRIMARY KEY,
+            gold INTEGER NOT NULL DEFAULT 0,
+            unlocked_stages TEXT NOT NULL DEFAULT '[1]',
+            upgrades TEXT NOT NULL,
+            discovered_weapons TEXT NOT NULL DEFAULT '[]',
+            total_kills INTEGER NOT NULL DEFAULT 0,
+            total_runs INTEGER NOT NULL DEFAULT 0,
+            dino_kills INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS mid_run_saves (
+            user_id INTEGER PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS run_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            stage_id INTEGER NOT NULL,
+            character_id TEXT NOT NULL,
+            partner_id TEXT NOT NULL,
+            survived_seconds INTEGER NOT NULL,
+            kills INTEGER NOT NULL,
+            gold_earned INTEGER NOT NULL,
+            cleared INTEGER NOT NULL DEFAULT 0,
+            killed_dino INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def _hash_password(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+
+
+def create_user(username: str, password: str) -> Dict[str, Any]:
+    now = datetime.now(timezone.utc).isoformat()
+    salt = secrets.token_hex(16)
+    pw_hash = _hash_password(password, salt)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO users (username, password_hash, salt, created_at) VALUES (?, ?, ?, ?)",
+            (username, pw_hash, salt, now),
+        )
+        user_id = cur.lastrowid
+        cur.execute(
+            """
+            INSERT INTO player_saves (user_id, gold, unlocked_stages, upgrades, discovered_weapons, updated_at)
+            VALUES (?, 0, '[1]', ?, '[]', ?)
+            """,
+            (user_id, json.dumps(DEFAULT_UPGRADES), now),
+        )
+        token = secrets.token_urlsafe(32)
+        cur.execute(
+            "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
+            (token, user_id, now),
+        )
+        conn.commit()
+        return {"user_id": user_id, "username": username, "token": token}
+    finally:
+        conn.close()
+
+
+def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT id, username, password_hash, salt FROM users WHERE username = ?", (username,))
+        row = cur.fetchone()
+        if not row:
+            return None
+        if _hash_password(password, row["salt"]) != row["password_hash"]:
+            return None
+        token = secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc).isoformat()
+        cur.execute(
+            "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
+            (token, row["id"], now),
+        )
+        conn.commit()
+        return {"user_id": row["id"], "username": row["username"], "token": token}
+    finally:
+        conn.close()
+
+
+def get_user_by_token(token: str) -> Optional[Dict[str, Any]]:
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            SELECT u.id, u.username
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ?
+            """,
+            (token,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        return {"user_id": row["id"], "username": row["username"]}
+    finally:
+        conn.close()
+
+
+def get_player_profile(user_id: int) -> Dict[str, Any]:
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT username FROM users WHERE id = ?", (user_id,))
+        u = cur.fetchone()
+        cur.execute("SELECT * FROM player_saves WHERE user_id = ?", (user_id,))
+        save = cur.fetchone()
+        cur.execute("SELECT saved_at FROM mid_run_saves WHERE user_id = ?", (user_id,))
+        mid = cur.fetchone()
+        cur.execute(
+            """
+            SELECT stage_id, character_id, partner_id, survived_seconds, kills,
+                   gold_earned, cleared, killed_dino, created_at
+            FROM run_records
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT 15
+            """,
+            (user_id,),
+        )
+        records = [dict(r) for r in cur.fetchall()]
+
+        upgrades = {**DEFAULT_UPGRADES, **json.loads(save["upgrades"])}
+        return {
+            "username": u["username"],
+            "gold": save["gold"],
+            "unlocked_stages": json.loads(save["unlocked_stages"]),
+            "upgrades": upgrades,
+            "discovered_weapons": json.loads(save["discovered_weapons"]),
+            "total_kills": save["total_kills"],
+            "total_runs": save["total_runs"],
+            "dino_kills": save["dino_kills"],
+            "has_mid_run_save": mid is not None,
+            "mid_run_saved_at": mid["saved_at"] if mid else None,
+            "recent_records": records,
+        }
+    finally:
+        conn.close()
+
+
+def buy_upgrade(user_id: int, upgrade_key: str) -> Dict[str, Any]:
+    if upgrade_key not in UPGRADE_CONFIG:
+        raise ValueError("未知的強化項目")
+    cfg = UPGRADE_CONFIG[upgrade_key]
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT gold, upgrades FROM player_saves WHERE user_id = ?", (user_id,))
+        row = cur.fetchone()
+        upgrades = {**DEFAULT_UPGRADES, **json.loads(row["upgrades"])}
+        current_lv = upgrades.get(upgrade_key, 0)
+        if current_lv >= cfg["max_level"]:
+            raise ValueError("已達最高等級")
+        cost = cfg["base_cost"] + current_lv * cfg["step"]
+        if row["gold"] < cost:
+            raise ValueError("金錢不足")
+
+        new_gold = row["gold"] - cost
+        upgrades[upgrade_key] = current_lv + 1
+        now = datetime.now(timezone.utc).isoformat()
+        cur.execute(
+            "UPDATE player_saves SET gold = ?, upgrades = ?, updated_at = ? WHERE user_id = ?",
+            (new_gold, json.dumps(upgrades), now, user_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_player_profile(user_id)
+
+
+def finish_run(
+    user_id: int,
+    stage_id: int,
+    character_id: str,
+    partner_id: str,
+    survived_seconds: int,
+    kills: int,
+    gold_earned: int,
+    cleared: bool,
+    killed_dino: bool,
+    discovered_weapons: List[str],
+) -> Dict[str, Any]:
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        cur.execute(
+            """
+            SELECT gold, unlocked_stages, discovered_weapons, total_kills, total_runs, dino_kills
+            FROM player_saves WHERE user_id = ?
+            """,
+            (user_id,),
+        )
+        row = cur.fetchone()
+        new_gold = row["gold"] + max(0, gold_earned)
+        unlocked = set(json.loads(row["unlocked_stages"]))
+        if cleared and stage_id < 3:
+            unlocked.add(stage_id + 1)
+        weapons_set = set(json.loads(row["discovered_weapons"]))
+        weapons_set.update(discovered_weapons)
+
+        cur.execute(
+            """
+            UPDATE player_saves
+            SET gold = ?, unlocked_stages = ?, discovered_weapons = ?,
+                total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
+            WHERE user_id = ?
+            """,
+            (
+                new_gold,
+                json.dumps(sorted(list(unlocked))),
+                json.dumps(sorted(list(weapons_set))),
+                row["total_kills"] + max(0, kills),
+                row["total_runs"] + 1,
+                row["dino_kills"] + (1 if killed_dino else 0),
+                now,
+                user_id,
+            ),
+        )
+        cur.execute(
+            """
+            INSERT INTO run_records
+            (user_id, stage_id, character_id, partner_id, survived_seconds, kills, gold_earned, cleared, killed_dino, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                stage_id,
+                character_id,
+                partner_id,
+                max(0, survived_seconds),
+                max(0, kills),
+                max(0, gold_earned),
+                1 if cleared else 0,
+                1 if killed_dino else 0,
+                now,
+            ),
+        )
+        # Clear mid-run save since run finished
+        cur.execute("DELETE FROM mid_run_saves WHERE user_id = ?", (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return get_player_profile(user_id)
+
+
+def save_mid_run(user_id: int, state: Dict[str, Any]) -> Dict[str, Any]:
+    conn = get_conn()
+    cur = conn.cursor()
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        cur.execute(
+            """
+            INSERT INTO mid_run_saves (user_id, state_json, saved_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, saved_at = excluded.saved_at
+            """,
+            (user_id, json.dumps(state), now),
+        )
+        # Also persist any newly discovered weapons immediately
+        weapons = state.get("discoveredWeapons", [])
+        if weapons:
+            cur.execute("SELECT discovered_weapons FROM player_saves WHERE user_id = ?", (user_id,))
+            row = cur.fetchone()
+            existing = set(json.loads(row["discovered_weapons"]))
+            existing.update(weapons)
+            cur.execute(
+                "UPDATE player_saves SET discovered_weapons = ?, updated_at = ? WHERE user_id = ?",
+                (json.dumps(sorted(list(existing))), now, user_id),
+            )
+        conn.commit()
+        return {"saved_at": now}
+    finally:
+        conn.close()
+
+
+def load_mid_run(user_id: int) -> Optional[Dict[str, Any]]:
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT state_json, saved_at FROM mid_run_saves WHERE user_id = ?", (user_id,))
+        row = cur.fetchone()
+        if not row:
+            return None
+        return {"state": json.loads(row["state_json"]), "saved_at": row["saved_at"]}
+    finally:
+        conn.close()
+
+
+def delete_mid_run(user_id: int) -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM mid_run_saves WHERE user_id = ?", (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
