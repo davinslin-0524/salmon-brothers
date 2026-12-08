@@ -172,6 +172,9 @@ export interface HudSnapshot {
   dinoHp: number;
   dinoMaxHp: number;
   dinoKilled: boolean;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
   weapons: WeaponInstance[];
   items: (ItemId | null)[];
   ultCooldown: number;
@@ -181,6 +184,7 @@ export interface HudSnapshot {
   freezeTimer: number;
   pendingLevelUps: number;
   levelUpChoices: LevelUpChoice[] | null;
+  levelUpTitle: string | null;
   bannerMessage: string | null;
   paused: boolean;
   gameOver: boolean;

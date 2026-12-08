@@ -46,7 +46,8 @@ export const GameView: React.FC<Props> = ({
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [selectedWeaponIdx, setSelectedWeaponIdx] = useState<number | null>(null);
-  const [muted, setMuted] = useState(soundEngine.muted);
+  const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
+  const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -250,9 +251,11 @@ export const GameView: React.FC<Props> = ({
                 </span>
                 <span style={{ fontSize: 10, color: '#94a3b8' }}>/{formatClock(STAGE_DURATION_SECONDS)}</span>
               </div>
-              <div style={{ fontSize: 10, color: hud.dinoActive ? '#f87171' : '#fde047', fontWeight: 800 }}>
+              <div style={{ fontSize: 10, color: hud.dinoActive ? '#f87171' : hud.bossName ? '#c084fc' : '#fde047', fontWeight: 800 }}>
                 {hud.dinoActive && !hud.dinoKilled
                   ? `🦖恐龍 HP:${hud.dinoHp}`
+                  : hud.bossName
+                  ? `👑${hud.bossName} HP:${hud.bossHp}`
                   : `${
                       hud.season === 'spring'
                         ? '🌸春'
@@ -263,6 +266,17 @@ export const GameView: React.FC<Props> = ({
                         : '❄️冬'
                     }・W${hud.waveTier}`}
               </div>
+              {hud.bossName && hud.bossMaxHp > 0 && (
+                <div style={{ height: 4, background: '#111827', width: 130, margin: '2px auto 0', border: '1px solid #000' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100))}%`,
+                      height: '100%',
+                      background: '#c084fc',
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Right: Compact 6 Weapon Slots + Compact 3 Item Slots + Mini Controls */}
@@ -384,7 +398,7 @@ export const GameView: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* Mini Controls */}
+              {/* Mini Controls (Speed, BGM toggle, SFX toggle, Pause) */}
               <div style={{ display: 'flex', gap: 3 }}>
                 <button
                   className="mc-btn"
@@ -396,14 +410,19 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn"
-                  style={{ padding: '3px 6px', fontSize: 10 }}
-                  onClick={() => {
-                    const m = soundEngine.toggleMute();
-                    setMuted(m);
-                    if (!m) soundEngine.startBgm(actualStageId);
-                  }}
+                  style={{ padding: '3px 6px', fontSize: 10, opacity: bgmMuted ? 0.55 : 1 }}
+                  onClick={() => setBgmMuted(soundEngine.toggleBgm())}
+                  title={bgmMuted ? '開啟背景音樂' : '關閉背景音樂'}
                 >
-                  {muted ? '🔇' : '🔊'}
+                  {bgmMuted ? '🎵✕' : '🎵'}
+                </button>
+                <button
+                  className="mc-btn"
+                  style={{ padding: '3px 6px', fontSize: 10, opacity: sfxMuted ? 0.55 : 1 }}
+                  onClick={() => setSfxMuted(soundEngine.toggleSfx())}
+                  title={sfxMuted ? '開啟音效' : '關閉音效'}
+                >
+                  {sfxMuted ? '🔇' : '🔊'}
                 </button>
                 <button
                   className="mc-btn mc-btn-gold"
@@ -440,7 +459,7 @@ export const GameView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* 3-Choose-1 Level Up Modal */}
+          {/* 3-Choose-1 Level Up / Boss Weapon Chest Modal */}
           {hud.levelUpChoices && !hud.gameOver && (
             <div
               style={{
@@ -455,8 +474,8 @@ export const GameView: React.FC<Props> = ({
               }}
             >
               <div className="mc-panel" style={{ maxWidth: 820, width: '100%', padding: 24 }}>
-                <h2 style={{ margin: 0, textAlign: 'center', color: '#facc15', fontSize: 24 }}>
-                  ⬆ 升級！Lv.{hud.level}（血量 +1♥）— 武器 3 選 1
+                <h2 style={{ margin: 0, textAlign: 'center', color: '#facc15', fontSize: 22 }}>
+                  {hud.levelUpTitle || `⬆ 升級！Lv.${hud.level}（血量 +1♥）— 武器 3 選 1`}
                 </h2>
                 <div style={{ textAlign: 'center', fontSize: 13, color: '#94a3b8', marginTop: 6, marginBottom: 18 }}>
                   {actualCharId === 'lin_salmon'

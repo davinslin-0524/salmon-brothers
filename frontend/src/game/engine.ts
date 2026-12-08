@@ -68,6 +68,8 @@ interface Enemy {
   facingRight: boolean;
   isDino?: boolean;
   isElite?: boolean;
+  isMiniBoss?: boolean;
+  bossName?: string;
 }
 
 interface PlayerProjectile {
@@ -140,7 +142,7 @@ interface EnemyBullet {
 interface Pickup {
   x: number;
   y: number;
-  kind: 'xp' | 'gold' | 'item';
+  kind: 'xp' | 'gold' | 'item' | 'weapon_chest';
   value: number;
   itemId?: ItemId;
   magnetized?: boolean;
@@ -296,9 +298,11 @@ export class GameEngine {
   private invincibleTimer = 0;
   private freezeTimer = 0;
 
-  // Level-up queue
+  // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
   private levelUpChoices: LevelUpChoice[] | null = null;
+  private levelUpTitle: string | null = null;
+  private lastSeason: Season | null = null;
 
   // UI & State (NO screen shake for zero dizziness!)
   private paused = false;
@@ -636,7 +640,9 @@ export class GameEngine {
 
   public start() {
     this.lastTimestamp = performance.now();
-    soundEngine.startBgm(this.stageId);
+    const initSeason = this.getSeasonAt(this.playerX, this.playerY);
+    this.lastSeason = initSeason;
+    soundEngine.setSeasonBgm(initSeason);
     const loop = (ts: number) => {
       const rawDt = Math.min(0.05, Math.max(0.001, (ts - this.lastTimestamp) / 1000));
       this.lastTimestamp = ts;
@@ -994,13 +1000,27 @@ export class GameEngine {
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
     if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - dt);
 
-    // Every 3 minutes (180s): Monster Wave Evolution!
+    // Dynamic Seasonal BGM switching when exploring into a new season!
+    const curSeason = this.getSeasonAt(this.playerX, this.playerY);
+    if (curSeason !== this.lastSeason) {
+      this.lastSeason = curSeason;
+      soundEngine.setSeasonBgm(curSeason);
+      const moodMap: Record<Season, string> = {
+        spring: '🌸 進入春季・櫻花原野（輕快旋律）',
+        summer: '☀️ 進入夏季・翠綠盛夏（動感節奏）',
+        autumn: '🍁 進入秋季・楓紅金秋（柔和旋律）',
+        winter: '❄️ 進入冬季・銀白雪原（晶瑩樂音）',
+      };
+      this.showBanner(moodMap[curSeason], 2.4);
+    }
+
+    // Every 3 minutes (180s): Monster Wave Evolution + Named Mini-Boss!
     const nextWave = Math.min(5, Math.floor(this.elapsedSeconds / 180) + 1);
     if (nextWave > this.currentWaveTier) {
       this.currentWaveTier = nextWave;
-      soundEngine.playDinoRoar();
-      this.showBanner(`⚠️ ${WAVE_NAMES[nextWave - 1]}！怪物全面進化升級，菁英首領登場！`, 4.5);
-      this.spawnWaveElite(nextWave);
+      soundEngine.playBossSpawn();
+      const bossName = this.spawnWaveElite(nextWave);
+      this.showBanner(`👑 小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
       this.spawnSurroundRing(20 + nextWave * 5);
     }
 
@@ -1384,7 +1404,7 @@ export class GameEngine {
         break;
       }
       case 'fire_zone': {
-        soundEngine.playShoot();
+        soundEngine.playFireball();
         const count = (def.isSuper ? 2 : 1) + Math.floor((w.level - 1) / 2);
         for (let i = 0; i < count; i++) {
           const spread = (i - (count - 1) / 2) * 0.28;
@@ -1410,7 +1430,7 @@ export class GameEngine {
         break;
       }
       case 'fan_arrow': {
-        soundEngine.playShoot();
+        soundEngine.playArrow();
         const count = (def.isSuper ? 4 : 2) + w.level;
         for (let i = 0; i < count; i++) {
           const spread = (i - (count - 1) / 2) * 0.13;
@@ -1435,7 +1455,7 @@ export class GameEngine {
         break;
       }
       case 'lightning': {
-        soundEngine.playShoot();
+        soundEngine.playLightning();
         const strikes = (def.isSuper ? 4 : 2) + w.level;
         const inView = this.enemies.filter(
           (e) =>
@@ -1972,6 +1992,8 @@ export class GameEngine {
         }
         if (bounced) {
           p.hitIds.clear();
+          soundEngine.playBounce();
+          this.spawnBurst(p.x, p.y, p.accentColor, 5);
         }
       }
 
@@ -2122,13 +2144,42 @@ export class GameEngine {
     }
   }
 
-  private spawnWaveElite(wave: number) {
-    const eliteKinds: EnemyKind[] = ['creeper', 'witch', 'golem', 'warden', 'warden'];
-    const kind = eliteKinds[Math.min(eliteKinds.length - 1, wave - 1)];
+  private spawnWaveElite(wave: number): string {
+    const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
+      { kind: 'creeper', name: '巨型苦力怕王', hpMult: 14, speed: 92 },
+      { kind: 'witch', name: '暗影女巫領主', hpMult: 18, speed: 84 },
+      { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 24, speed: 76 },
+      { kind: 'warden', name: '深淵守望者霸主', hpMult: 32, speed: 94 },
+    ];
+    const cfg = bossConfigs[Math.min(bossConfigs.length - 1, Math.max(0, wave - 2))];
     const ang = Math.random() * Math.PI * 2;
-    const sx = Math.max(-WORLD_HALF + 60, Math.min(WORLD_HALF - 60, this.playerX + Math.cos(ang) * 380));
-    const sy = Math.max(-WORLD_HALF + 60, Math.min(WORLD_HALF - 60, this.playerY + Math.sin(ang) * 380));
-    this.spawnSingleEnemy(kind, sx, sy, wave, true);
+    const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 380));
+    const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 380));
+    const stage = STAGES[this.stageId - 1] || STAGES[0];
+    const maxHp = Math.round(95 * cfg.hpMult * stage.difficultyMult);
+    this.enemies.push({
+      id: this.enemyIdCounter++,
+      kind: cfg.kind,
+      x: sx,
+      y: sy,
+      vx: 0,
+      vy: 0,
+      radius: 34,
+      hp: maxHp,
+      maxHp,
+      speed: cfg.speed,
+      xpValue: 120 * wave,
+      goldChance: 1.0,
+      shootTimer: 1.2,
+      slowTimer: 0,
+      hurtTimer: 0,
+      walkPhase: 0,
+      facingRight: true,
+      isElite: true,
+      isMiniBoss: true,
+      bossName: cfg.name,
+    });
+    return cfg.name;
   }
 
   private spawnSingleEnemy(kind: EnemyKind, sx: number, sy: number, wave: number, isElite: boolean) {
@@ -2498,15 +2549,29 @@ export class GameEngine {
   }
 
   private damageEnemy(e: Enemy, amount: number, color: string) {
-    e.hp -= amount;
-    e.hurtTimer = 0.1;
-    soundEngine.playHit();
+    // 16% Critical Hit for juicy Vampire Survivors combat feel!
+    const isCrit = Math.random() < 0.16;
+    const finalDmg = isCrit ? Math.round(amount * 1.65) : Math.round(amount);
+    e.hp -= finalDmg;
+    e.hurtTimer = isCrit ? 0.16 : 0.1;
+    soundEngine.playHit(isCrit);
+
+    // Subtle tactile recoil pushback on regular monsters
+    if (!e.isDino && !e.isMiniBoss) {
+      const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
+      e.x += Math.cos(ang) * (isCrit ? 10 : 5);
+      e.y += Math.sin(ang) * (isCrit ? 10 : 5);
+    }
+
+    // Crisp hit impact sparks!
+    this.spawnBurst(e.x, e.y, isCrit ? '#fef08a' : '#ffffff', isCrit ? 6 : 3);
+
     this.addFloatingText(
-      e.x + (Math.random() - 0.5) * 16,
-      e.y - e.radius,
-      `${Math.round(amount)}`,
-      color,
-      e.isDino || e.isElite ? 15 : 12
+      e.x + (Math.random() - 0.5) * 18,
+      e.y - e.radius - (isCrit ? 6 : 0),
+      isCrit ? `💥${finalDmg}!` : `${finalDmg}`,
+      isCrit ? '#facc15' : color,
+      isCrit ? 17 : e.isDino || e.isMiniBoss || e.isElite ? 15 : 12
     );
   }
 
@@ -2515,8 +2580,8 @@ export class GameEngine {
     this.spawnBurst(
       e.x,
       e.y,
-      e.isDino ? '#22c55e' : e.isElite ? '#facc15' : '#a3e635',
-      e.isDino ? 40 : e.isElite ? 18 : 7
+      e.isDino ? '#22c55e' : e.isMiniBoss ? '#facc15' : e.isElite ? '#fde047' : '#a3e635',
+      e.isDino ? 45 : e.isMiniBoss ? 34 : e.isElite ? 16 : 7
     );
 
     if (e.isDino) {
@@ -2529,6 +2594,55 @@ export class GameEngine {
     }
 
     const stage = STAGES[this.stageId - 1] || STAGES[0];
+
+    // 3-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest!
+    if (e.isMiniBoss) {
+      soundEngine.playBossChest();
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 15,
+        maxRadius: 240,
+        color: '#facc15',
+        life: 0.6,
+        maxLife: 0.6,
+      });
+      // Shower of 12 big gold coins
+      for (let i = 0; i < 12; i++) {
+        const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.3;
+        const d = 22 + Math.random() * 48;
+        this.pickups.push({
+          x: e.x + Math.cos(ang) * d,
+          y: e.y + Math.sin(ang) * d,
+          kind: 'gold',
+          value: Math.round((22 + this.currentWaveTier * 6) * stage.goldMult),
+          bobOffset: Math.random() * 6,
+        });
+      }
+      // Shower of 10 rich XP gems
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.3;
+        const d = 28 + Math.random() * 55;
+        this.pickups.push({
+          x: e.x + Math.cos(ang) * d,
+          y: e.y + Math.sin(ang) * d,
+          kind: 'xp',
+          value: Math.round(e.xpValue / 4),
+          bobOffset: Math.random() * 6,
+        });
+      }
+      // Drop Golden Weapon Chest right where the Mini-Boss fell!
+      this.pickups.push({
+        x: e.x,
+        y: e.y,
+        kind: 'weapon_chest',
+        value: 1,
+        bobOffset: 0,
+      });
+      this.showBanner(`🎉 擊敗小Boss【${e.bossName || '首領'}】！掉落大量金錢、經驗與金色武器寶箱！`, 4.5);
+      return;
+    }
+
     this.pickups.push({
       x: e.x,
       y: e.y,
@@ -2574,7 +2688,7 @@ export class GameEngine {
         p.magnetized = true;
       }
 
-      if (p.kind !== 'item' && (dist < pickupRadius || p.magnetized)) {
+      if (p.kind !== 'item' && p.kind !== 'weapon_chest' && (dist < pickupRadius || p.magnetized)) {
         const pullSpeed = p.magnetized ? 580 : 360;
         if (dist > 1) {
           p.x += (dx / dist) * pullSpeed * dt;
@@ -2582,13 +2696,19 @@ export class GameEngine {
         }
       }
 
-      if (dist < 24) {
+      if (dist < (p.kind === 'weapon_chest' ? 32 : 24)) {
         if (p.kind === 'xp') {
           this.gainXp(Math.round(p.value * this.getXpMult()));
         } else if (p.kind === 'gold') {
           this.gold += p.value;
           soundEngine.playCoin();
           this.addFloatingText(this.playerX, this.playerY - 22, `+${p.value}G`, '#fde047', 12);
+        } else if (p.kind === 'weapon_chest') {
+          soundEngine.playBossChest();
+          this.pendingLevelUps += 1;
+          if (!this.levelUpChoices) {
+            this.openLevelUpModal('🎁 小Boss 武器寶箱！免費獲得一把武器！');
+          }
         } else if (p.kind === 'item' && p.itemId) {
           const emptyIdx = this.items.indexOf(null);
           if (emptyIdx !== -1) {
@@ -2607,10 +2727,14 @@ export class GameEngine {
       alive.push(p);
     }
 
-    if (alive.length > 320) {
-      alive.splice(0, alive.length - 320);
+    if (alive.length > 360) {
+      // Never evict weapon chests!
+      const chests = alive.filter((p) => p.kind === 'weapon_chest');
+      const rest = alive.filter((p) => p.kind !== 'weapon_chest').slice(-340);
+      this.pickups = rest.concat(chests);
+    } else {
+      this.pickups = alive;
     }
-    this.pickups = alive;
   }
 
   private gainXp(amount: number) {
@@ -2637,12 +2761,12 @@ export class GameEngine {
     }
   }
 
-  private openLevelUpModal() {
+  private openLevelUpModal(customTitle?: string) {
     const baseLv = this.characterId === 'lin_salmon' ? 2 : 1;
     let choices: LevelUpChoice[] = [];
+    this.levelUpTitle = customTitle ?? null;
 
     if (this.weapons.length >= MAX_WEAPON_SLOTS) {
-      // Offer up to 2 owned weapons under Lv.10 so players can smoothly upgrade to Lv.10!
       const upgradeable = this.weapons
         .filter((w) => w.level < MAX_WEAPON_LEVEL)
         .sort(() => Math.random() - 0.5);
@@ -2659,7 +2783,6 @@ export class GameEngine {
           displayLevel: Math.min(MAX_WEAPON_LEVEL, owned.level + 1),
         };
       });
-      // Fill remaining choices with base weapons or Gold+Heal pack
       const extras = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5);
       while (choices.length < 2) {
         const wId = extras.pop() || BASE_WEAPON_IDS[0];
@@ -2919,6 +3042,27 @@ export class GameEngine {
         ctx.fillRect(p.x - 6, p.y - 6 + bob, 12, 12);
         ctx.fillStyle = '#facc15';
         ctx.fillRect(p.x - 4, p.y - 4 + bob, 8, 8);
+      } else if (p.kind === 'weapon_chest') {
+        // Glowing Vampire Survivors Golden Weapon Chest!
+        const pulse = 20 + Math.sin(nowSec * 8) * 4;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y + bob, pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(p.x - 14, p.y - 11 + bob, 28, 22);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(p.x - 14, p.y - 3 + bob, 28, 5);
+        ctx.fillRect(p.x - 3, p.y - 5 + bob, 6, 9);
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(p.x - 14, p.y - 11 + bob, 28, 22);
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText('🎁武器寶箱', p.x, p.y - 16 + bob);
+        ctx.restore();
       } else if (p.kind === 'item' && p.itemId) {
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
         ctx.fillRect(p.x - 14, p.y - 14 + bob, 28, 28);
@@ -3069,6 +3213,7 @@ export class GameEngine {
 
   private emitHud() {
     const dino = this.enemies.find((e) => e.isDino);
+    const boss = this.enemies.find((e) => e.isMiniBoss);
     this.onHudUpdate({
       hp: this.hp,
       maxHp: this.maxHp,
@@ -3087,6 +3232,9 @@ export class GameEngine {
       dinoHp: dino ? Math.max(0, Math.round(dino.hp)) : 0,
       dinoMaxHp: dino ? dino.maxHp : 0,
       dinoKilled: this.dinoKilled,
+      bossName: boss ? boss.bossName ?? '區域小Boss' : null,
+      bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
+      bossMaxHp: boss ? boss.maxHp : 0,
       weapons: this.weapons.map((w) => ({ ...w })),
       items: [...this.items],
       ultCooldown: this.ultCooldown,
@@ -3096,6 +3244,7 @@ export class GameEngine {
       freezeTimer: this.freezeTimer,
       pendingLevelUps: this.pendingLevelUps,
       levelUpChoices: this.levelUpChoices ? [...this.levelUpChoices] : null,
+      levelUpTitle: this.levelUpTitle,
       bannerMessage: this.bannerMessage,
       paused: this.paused,
       gameOver: this.gameOver,
