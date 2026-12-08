@@ -215,6 +215,11 @@ export const GameView: React.FC<Props> = ({
                 <div style={{ display: 'flex', gap: 5, fontSize: 9, marginTop: 1, flexWrap: 'wrap' }}>
                   <span style={{ color: '#facc15', fontWeight: 800 }}>🪙{hud.gold}</span>
                   <span style={{ color: '#cbd5e1' }}>💀{hud.kills}</span>
+                  {hud.secretsFound > 0 && (
+                    <span style={{ color: '#c084fc', fontWeight: 900 }} title="已蒐集地圖隱藏要素">
+                      🗺️秘寶{hud.secretsFound}
+                    </span>
+                  )}
                   {hud.revivesLeft > 0 && (
                     <span style={{ color: '#fde047', fontWeight: 900 }} title="剩餘復活次數">
                       ✨復活x{hud.revivesLeft}
@@ -302,6 +307,8 @@ export const GameView: React.FC<Props> = ({
                     w && w.maxCooldown && w.maxCooldown > 0 && w.cooldownTimer > 0.05
                       ? Math.max(0, Math.min(1, w.cooldownTimer / w.maxCooldown))
                       : 0;
+                  const def = w ? WEAPONS[w.id] : null;
+                  const partnerName = def?.pairPartnerId ? WEAPONS[def.pairPartnerId]?.name : null;
 
                   return (
                     <div
@@ -309,11 +316,11 @@ export const GameView: React.FC<Props> = ({
                       onClick={() => handleWeaponSlotClick(i)}
                       className={canFuseWithSelected ? 'fuse-highlight' : ''}
                       title={
-                        w
-                          ? `${WEAPONS[w.id].name} Lv.${w.level} [${WEAPONS[w.id].styleTag}]（冷卻 ${
-                              (w.maxCooldown ?? WEAPONS[w.id].baseCooldown).toFixed(2)
-                            }s）\n${WEAPONS[w.id].description}`
-                          : '空武器格（最多6格，點選兩格可融合）'
+                        w && def
+                          ? `${def.name} Lv.${w.level}【${def.pairGroup}】${
+                              partnerName ? ` 搭檔：${partnerName}` : ''
+                            }（冷卻 ${(w.maxCooldown ?? def.baseCooldown).toFixed(2)}s）\n${def.description}`
+                          : '空武器格（最多6格，同組專屬兩兩融合）'
                       }
                       style={{
                         width: 30,
@@ -324,7 +331,7 @@ export const GameView: React.FC<Props> = ({
                             ? '#38bdf8'
                             : canFuseWithSelected
                             ? '#facc15'
-                            : w && WEAPONS[w.id].isSuper
+                            : def && def.isSuper
                             ? '#eab308'
                             : '#334155'
                         }`,
@@ -527,7 +534,7 @@ export const GameView: React.FC<Props> = ({
                   )}
                 </div>
                 <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4, marginBottom: 10 }}>
-                  點選加入上方武器格（上限 6 格），點選兩格可融合升級或合成超武。
+                  僅限同組兩兩專屬融合（不可跨組），同武器可融合升級。
                 </div>
 
                 <div
@@ -542,6 +549,7 @@ export const GameView: React.FC<Props> = ({
                     const canFuseNow =
                       !ch.isBonusGold &&
                       hud.weapons.some((owned) => canFuseWeapons(owned, { id: ch.weaponId, level: ch.displayLevel }).canFuse);
+                    const partnerName = !ch.isBonusGold && w?.pairPartnerId ? WEAPONS[w.pairPartnerId]?.name : null;
 
                     return (
                       <div
@@ -600,13 +608,18 @@ export const GameView: React.FC<Props> = ({
                                 </span>
                               </div>
                               <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
-                                {w.styleTag}・⏱{w.baseCooldown.toFixed(1)}s
+                                【{w.pairGroup}】⏱{w.baseCooldown.toFixed(1)}s
                               </div>
+                              {partnerName && (
+                                <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 1 }}>
+                                  🔗 搭檔：{partnerName}
+                                </div>
+                              )}
                               <div
                                 style={{
                                   fontSize: 11.5,
                                   color: '#e2e8f0',
-                                  marginTop: 3,
+                                  marginTop: 2,
                                   lineHeight: 1.3,
                                   display: '-webkit-box',
                                   WebkitLineClamp: 2,
@@ -628,7 +641,7 @@ export const GameView: React.FC<Props> = ({
                                     fontWeight: 800,
                                   }}
                                 >
-                                  ⚡ 可與現有武器融合
+                                  ⚡ 可與現有武器同組融合
                                 </div>
                               )}
                             </div>

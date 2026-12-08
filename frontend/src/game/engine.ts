@@ -3,6 +3,7 @@ import {
   BASE_WEAPON_IDS,
   canFuseWeapons,
   CHARACTERS,
+  HIDDEN_SECRETS,
   ITEM_IDS,
   MAX_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
@@ -22,6 +23,7 @@ import {
 } from './sprites';
 import {
   CharacterId,
+  HiddenSecretId,
   HudSnapshot,
   ItemId,
   LevelUpChoice,
@@ -196,9 +198,17 @@ const SEASON_PALETTES: Record<
   winter: { tileA: '#cbd5e1', tileB: '#dbeafe', accent: '#7dd3fc', label: '❄️ 冬季・銀白雪原' },
 };
 
+interface HiddenSecretNode {
+  uid: string;
+  secretId: HiddenSecretId;
+  x: number;
+  y: number;
+}
+
 interface WorldChunk {
   obstacles: Obstacle[];
   patches: TerrainPatch[];
+  secret?: HiddenSecretNode;
 }
 
 const WAVE_NAMES = [
@@ -300,6 +310,12 @@ export class GameEngine {
   private invincibleTimer = 0;
   private freezeTimer = 0;
   private revivesLeft = 0;
+
+  // Hidden Map Secrets (exploration collectibles)
+  private collectedSecrets = new Set<string>();
+  private secretAtkBonus = 0;
+  private secretSpeedBonus = 0;
+  private secretXpBonus = 0;
 
   // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
@@ -464,6 +480,33 @@ export class GameEngine {
       }
     }
 
+    // 3. Hidden Map Secret Shrine (~14% chance per chunk, away from spawn & obstacles!)
+    if (rand() < 0.14) {
+      const sx = baseX + 90 + rand() * (CHUNK_SIZE - 180);
+      const sy = baseY + 90 + rand() * (CHUNK_SIZE - 180);
+      const farFromSpawn = Math.hypot(sx - this.spawnSafeX, sy - this.spawnSafeY) > 360;
+      const hitsObs = chunk.obstacles.some(
+        (o) => sx >= o.x - 28 && sx <= o.x + o.w + 28 && sy >= o.y - 28 && sy <= o.y + o.h + 28
+      );
+      if (farFromSpawn && !hitsObs) {
+        const seasonalMap: Record<Season, HiddenSecretId> = {
+          spring: 'sakura_jade',
+          summer: 'summer_sunstone',
+          autumn: 'autumn_chalice',
+          winter: 'winter_crystal',
+        };
+        const ancientPool: HiddenSecretId[] = ['salmon_stele', 'ender_egg', 'family_recipe', 'golden_crown'];
+        const secretId: HiddenSecretId =
+          rand() < 0.52 ? seasonalMap[centerSeason] : ancientPool[Math.floor(rand() * ancientPool.length)];
+        chunk.secret = {
+          uid: `sec_${cx}_${cy}`,
+          secretId,
+          x: sx,
+          y: sy,
+        };
+      }
+    }
+
     // Cap cache size to keep memory tiny even after long exploration
     if (this.chunkCache.size > 260) {
       const firstKey = this.chunkCache.keys().next().value;
@@ -572,12 +615,16 @@ export class GameEngine {
     this.items = [null, null, null];
     this.ultCooldown = 0;
     this.revivesLeft = Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
+    this.collectedSecrets.clear();
+    this.secretAtkBonus = 0;
+    this.secretSpeedBonus = 0;
+    this.secretXpBonus = 0;
     this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
     const startSeason = this.getSeasonAt(spawnX, spawnY);
     this.showBanner(
-      `第 ${this.stageId} 關・隨機降落於 ${SEASON_PALETTES[startSeason].label}！`,
-      3.5
+      `第 ${this.stageId} 關・隨機降落於 ${SEASON_PALETTES[startSeason].label}！探索地圖尋找隱藏秘寶！`,
+      3.8
     );
   }
 
@@ -607,6 +654,7 @@ export class GameEngine {
       typeof s.revivesLeft === 'number'
         ? Math.min(3, Math.max(0, s.revivesLeft))
         : Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
+    this.collectedSecrets = new Set(s.collectedSecrets ?? []);
     this.discoveredWeapons = new Set(s.discoveredWeapons);
 
     if (this.dinoActive && !this.dinoKilled) {
@@ -646,6 +694,7 @@ export class GameEngine {
       invincibleTimer: this.invincibleTimer,
       freezeTimer: this.freezeTimer,
       revivesLeft: this.revivesLeft,
+      collectedSecrets: Array.from(this.collectedSecrets),
       discoveredWeapons: Array.from(this.discoveredWeapons),
     };
   }
@@ -983,7 +1032,7 @@ export class GameEngine {
   }
 
   private getAttackMult(): number {
-    let mult = 1 + Math.min(10, this.upgrades.attack || 0) * 0.01;
+    let mult = 1 + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus;
     if (this.characterId === 'uncle_lanzai') mult += 0.1;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       mult += 0.1;
@@ -993,7 +1042,7 @@ export class GameEngine {
   }
 
   private getMoveSpeed(): number {
-    let charMult = 1;
+    let charMult = 1 + this.secretSpeedBonus;
     if (this.characterId === 'uncle_jianda') charMult += 0.1;
     if (this.characterId === 'uncle_lanzai') charMult -= 0.15;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
@@ -1009,7 +1058,88 @@ export class GameEngine {
 
   private getXpMult(): number {
     const partnerBonus = this.partnerId === 'lin_salmon' ? 0.1 : 0;
-    return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus;
+    return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus;
+  }
+
+  private updateHiddenSecrets() {
+    const chunks = this.getNearbyChunks(this.playerX, this.playerY);
+    for (const ch of chunks) {
+      const sec = ch.secret;
+      if (!sec || this.collectedSecrets.has(sec.uid)) continue;
+      if (Math.hypot(this.playerX - sec.x, this.playerY - sec.y) <= 38) {
+        this.collectHiddenSecret(sec);
+      }
+    }
+  }
+
+  private collectHiddenSecret(sec: HiddenSecretNode) {
+    this.collectedSecrets.add(sec.uid);
+    const def = HIDDEN_SECRETS[sec.secretId];
+    if (!def) return;
+
+    soundEngine.playBossChest();
+    this.shockwaves.push({
+      x: sec.x,
+      y: sec.y,
+      radius: 14,
+      maxRadius: 210,
+      color: def.color,
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    this.spawnBurst(sec.x, sec.y, def.color, 26);
+
+    switch (sec.secretId) {
+      case 'sakura_jade':
+        this.maxHp += 2;
+        this.hp = this.maxHp;
+        this.gold += 150;
+        break;
+      case 'summer_sunstone':
+        this.secretAtkBonus += 0.06;
+        this.gold += 150;
+        break;
+      case 'autumn_chalice':
+        this.gold += 300;
+        for (const p of this.pickups) {
+          if (p.kind === 'xp' || p.kind === 'gold') p.magnetized = true;
+        }
+        break;
+      case 'winter_crystal':
+        this.secretSpeedBonus += 0.06;
+        this.freezeTimer = Math.max(this.freezeTimer, 5);
+        this.gold += 150;
+        break;
+      case 'salmon_stele': {
+        this.gold += 200;
+        const upgradable = this.weapons.filter((w) => w.level < MAX_WEAPON_LEVEL);
+        if (upgradable.length > 0) {
+          const picked = upgradable[Math.floor(Math.random() * upgradable.length)];
+          picked.level = Math.min(MAX_WEAPON_LEVEL, picked.level + 1);
+          this.addFloatingText(this.playerX, this.playerY - 52, `${WEAPONS[picked.id].name} Lv.${picked.level}!`, '#fde047', 16);
+        }
+        break;
+      }
+      case 'ender_egg':
+        this.revivesLeft = Math.min(3, this.revivesLeft + 1);
+        this.gold += 250;
+        break;
+      case 'family_recipe':
+        this.secretXpBonus += 0.15;
+        this.gold += 180;
+        break;
+      case 'golden_crown':
+        this.gold += 500;
+        this.pendingLevelUps += 1;
+        if (!this.levelUpChoices) {
+          this.openLevelUpModal('👑 隱藏秘寶【黃金像素皇冠】— 免費武器寶箱！');
+        }
+        break;
+    }
+
+    this.addFloatingText(sec.x, sec.y - 26, `${def.icon} 發現隱藏要素【${def.name}】！`, def.accentColor, 17);
+    this.showBanner(`${def.icon} 發現地圖隱藏要素【${def.name}】！${def.rewardText}`, 4.5);
+    this.emitHud();
   }
 
   private updateCharacterPassive(dt: number) {
@@ -1154,6 +1284,7 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
+    this.updateHiddenSecrets();
     this.updateCharacterPassive(dt);
     this.updatePartner(dt);
     this.updateWeapons(dt);
@@ -3037,7 +3168,9 @@ export class GameEngine {
       });
     }
 
-    if (e.isElite || Math.random() < 0.03) {
+    // Lowered item drop rate (0.5% normal mobs, 14% elites) so items feel rare & valuable
+    const itemDropChance = e.isElite ? 0.14 : 0.005;
+    if (Math.random() < itemDropChance) {
       const itemId = ITEM_IDS[Math.floor(Math.random() * ITEM_IDS.length)];
       this.pickups.push({
         x: e.x,
@@ -3426,6 +3559,86 @@ export class GameEngine {
       }
     }
 
+    // 4.5 Hidden Map Secret Shrines (Soft glowing collectible relics scattered across the 4-season world!)
+    let nearestSecret: { x: number; y: number; dist: number; color: string } | null = null;
+    for (const ch of visibleChunks) {
+      const sec = ch.secret;
+      if (!sec || this.collectedSecrets.has(sec.uid)) continue;
+      const def = HIDDEN_SECRETS[sec.secretId];
+      if (!def) continue;
+
+      const sDist = Math.hypot(sec.x - this.playerX, sec.y - this.playerY);
+      if (sDist < 540 && (!nearestSecret || sDist < nearestSecret.dist)) {
+        nearestSecret = { x: sec.x, y: sec.y, dist: sDist, color: def.color };
+      }
+
+      const bob = Math.sin(nowSec * 2.6 + sec.x * 0.02) * 3;
+      ctx.save();
+      // Soft radial aura
+      const sg = ctx.createRadialGradient(sec.x, sec.y, 4, sec.x, sec.y, 32);
+      sg.addColorStop(0, def.accentColor);
+      sg.addColorStop(0.5, def.color);
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.34;
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sec.x, sec.y, 32, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ancient stone pedestal
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(sec.x - 14, sec.y + 4, 28, 10);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(sec.x - 11, sec.y + 1, 22, 4);
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(sec.x - 14, sec.y + 4, 28, 10);
+
+      // Gentle dashed ring
+      ctx.globalAlpha = 0.5;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.arc(sec.x, sec.y, 22, nowSec * 0.6, nowSec * 0.6 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Floating relic icon & subtle label when close
+      ctx.globalAlpha = 1;
+      ctx.font = '18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.icon, sec.x, sec.y - 6 + bob);
+      if (sDist < 260) {
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(`✨${def.name}`, sec.x + 1, sec.y - 25 + bob);
+        ctx.fillStyle = def.accentColor;
+        ctx.fillText(`✨${def.name}`, sec.x, sec.y - 26 + bob);
+      }
+      ctx.restore();
+    }
+
+    // Subtle exploration compass arrow near player when a hidden secret is within 540px
+    if (nearestSecret && nearestSecret.dist > 56) {
+      const ang = Math.atan2(nearestSecret.y - this.playerY, nearestSecret.x - this.playerX);
+      const ax = this.playerX + Math.cos(ang) * 48;
+      const ay = this.playerY + Math.sin(ang) * 48;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = nearestSecret.color;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(-5, -5);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 5. Shockwaves (Soft smooth fade)
     for (const s of this.shockwaves) {
       ctx.save();
@@ -3681,6 +3894,7 @@ export class GameEngine {
       invincibleTimer: this.invincibleTimer,
       freezeTimer: this.freezeTimer,
       revivesLeft: this.revivesLeft,
+      secretsFound: this.collectedSecrets.size,
       pendingLevelUps: this.pendingLevelUps,
       levelUpChoices: this.levelUpChoices ? [...this.levelUpChoices] : null,
       levelUpTitle: this.levelUpTitle,

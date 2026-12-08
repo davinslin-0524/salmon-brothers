@@ -114,6 +114,8 @@ export interface WeaponDef {
   styleTag: string;
   description: string;
   isSuper: boolean;
+  pairGroup: string;
+  pairPartnerId?: WeaponId;
   color: string;
   accentColor: string;
   baseDamage: number;
@@ -123,6 +125,26 @@ export interface WeaponDef {
   iconShape: WeaponIconShape;
   slow?: boolean;
   recipe?: [WeaponId, WeaponId];
+}
+
+export type HiddenSecretId =
+  | 'sakura_jade'
+  | 'summer_sunstone'
+  | 'autumn_chalice'
+  | 'winter_crystal'
+  | 'salmon_stele'
+  | 'ender_egg'
+  | 'family_recipe'
+  | 'golden_crown';
+
+export interface HiddenSecretDef {
+  id: HiddenSecretId;
+  name: string;
+  icon: string;
+  color: string;
+  accentColor: string;
+  seasonHint?: Season;
+  rewardText: string;
 }
 
 export interface WeaponInstance {
@@ -195,6 +217,7 @@ export interface HudSnapshot {
   invincibleTimer: number;
   freezeTimer: number;
   revivesLeft: number;
+  secretsFound: number;
   pendingLevelUps: number;
   levelUpChoices: LevelUpChoice[] | null;
   levelUpTitle: string | null;
@@ -235,5 +258,6 @@ export interface SerializableMidRunState {
   invincibleTimer: number;
   freezeTimer: number;
   revivesLeft?: number;
+  collectedSecrets?: string[];
   discoveredWeapons: WeaponId[];
 }

@@ -23,10 +23,10 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h3 style={{ margin: 0, color: '#facc15', fontSize: 18 }}>
-            武器分支圖鑑（共 {totalCount} 種・已發現 {discoveredSet.size} / {totalCount}）
+            武器配對圖鑑（共 {totalCount} 種・已發現 {discoveredSet.size} / {totalCount}）
           </h3>
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-            14 種基礎風格武器 ＋ 42 種跨款融合超武分支！戰鬥中點擊上方武器欄兩把武器即可融合升級或進化超武。
+            {BASE_WEAPON_IDS.length} 種基礎風格武器（嚴格分為 12 組兩兩專屬配對，僅能同組融合、不可跨組融合）＋ {SUPER_WEAPON_IDS.length} 種同組專屬超武！
           </div>
         </div>
 
@@ -38,7 +38,7 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
             基礎 ({BASE_WEAPON_IDS.length})
           </button>
           <button className={`mc-btn ${filter === 'super' ? 'mc-btn-green' : ''}`} style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setFilter('super')}>
-            融合超武 ({SUPER_WEAPON_IDS.length})
+            同組超武 ({SUPER_WEAPON_IDS.length})
           </button>
           <button className={`mc-btn ${filter === 'found' ? 'mc-btn-cyan' : ''}`} style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setFilter('found')}>
             已收集 ({discoveredSet.size})
@@ -49,7 +49,7 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
       {showSuper && (
         <div>
           <div style={{ fontSize: 14, fontWeight: 800, color: '#fde047', marginBottom: 8 }}>
-            ✨ {superList.length} 種跨款融合「超武」分支配方
+            ✨ {superList.length} 組「同組專屬」兩兩融合超武配方
           </div>
           <div
             style={{
@@ -69,20 +69,22 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
                   style={{
                     padding: 11,
                     borderLeft: `5px solid ${w.color}`,
-                    opacity: found ? 1 : 0.85,
+                    opacity: found ? 1 : 0.88,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <PixelPortrait kind="weapon" id={id} size={40} />
                     <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ fontWeight: 900, color: w.color, fontSize: 14 }}>{w.name}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontWeight: 900, color: w.color, fontSize: 14 }}>
+                          【{w.pairGroup}】{w.name}
+                        </span>
                         <span style={{ fontSize: 11, color: found ? '#4ade80' : '#94a3b8' }}>
                           {found ? '✓ 已合成' : '未發現'}
                         </span>
                       </div>
                       <div style={{ fontSize: 11, color: '#fde047', marginTop: 2 }}>
-                        {WEAPONS[r1]?.name} + {WEAPONS[r2]?.name}
+                        🔗 {WEAPONS[r1]?.name} + {WEAPONS[r2]?.name}
                       </div>
                     </div>
                   </div>
@@ -97,26 +99,32 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
       {showBase && (
         <div>
           <div style={{ fontSize: 14, fontWeight: 800, color: '#38bdf8', marginBottom: 8 }}>
-            ⚔️ {baseList.length} 種基礎風格武器
+            ⚔️ {baseList.length} 種基礎風格武器（僅能與同組搭檔融合）
           </div>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))',
               gap: 10,
             }}
           >
             {baseList.map((id) => {
               const w = WEAPONS[id];
               const found = discoveredSet.has(id);
+              const partnerName = w.pairPartnerId ? WEAPONS[w.pairPartnerId]?.name : null;
               return (
                 <div key={id} className="mc-panel" style={{ padding: 10, display: 'flex', gap: 10 }}>
                   <PixelPortrait kind="weapon" id={id} size={38} />
                   <div>
                     <div style={{ fontWeight: 800, color: w.color, fontSize: 14 }}>
                       {w.name}{' '}
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>[{w.styleTag}]</span>
+                      <span style={{ fontSize: 11, color: '#fde047' }}>【{w.pairGroup}】</span>
                     </div>
+                    {partnerName && (
+                      <div style={{ fontSize: 11, color: '#7dd3fc', marginTop: 2 }}>
+                        🔗 專屬搭檔：{partnerName}
+                      </div>
+                    )}
                     <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3 }}>{w.description}</div>
                     {found && <div style={{ fontSize: 11, color: '#4ade80', marginTop: 3 }}>✓ 已收集</div>}
                   </div>
