@@ -215,8 +215,15 @@ export class GameEngine {
   private lastTimestamp = 0;
   private hudAccumulator = 0;
 
-  // Input
+  // Input (Keyboard + Touch Virtual Joystick for iPad / Phone)
   private keys = new Set<string>();
+  private touchId: number | null = null;
+  private joyOriginX = 0;
+  private joyOriginY = 0;
+  private joyCurX = 0;
+  private joyCurY = 0;
+  private joyDx = 0;
+  private joyDy = 0;
 
   // Terrain & Obstacles
   private obstacles: Obstacle[] = [];
@@ -559,6 +566,10 @@ export class GameEngine {
     soundEngine.stopBgm();
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    this.canvas.removeEventListener('touchstart', this.handleTouchStart);
+    window.removeEventListener('touchmove', this.handleTouchMove);
+    window.removeEventListener('touchend', this.handleTouchEnd);
+    window.removeEventListener('touchcancel', this.handleTouchEnd);
   }
 
   public setPaused(p: boolean) {
@@ -760,7 +771,70 @@ export class GameEngine {
   private bindEvents() {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    this.canvas.addEventListener('touchstart', this.handleTouchStart, { passive: false });
+    this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: false });
+    this.canvas.addEventListener('touchend', this.handleTouchEnd, { passive: false });
+    this.canvas.addEventListener('touchcancel', this.handleTouchEnd, { passive: false });
   }
+
+  private handleTouchStart = (e: TouchEvent) => {
+    if (this.paused || this.gameOver || this.levelUpChoices) return;
+    e.preventDefault();
+    if (this.touchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const rect = this.canvas.getBoundingClientRect();
+    this.touchId = t.identifier;
+    this.joyOriginX = t.clientX - rect.left;
+    this.joyOriginY = t.clientY - rect.top;
+    this.joyCurX = this.joyOriginX;
+    this.joyCurY = this.joyOriginY;
+    this.joyDx = 0;
+    this.joyDy = 0;
+  };
+
+  private handleTouchMove = (e: TouchEvent) => {
+    if (this.touchId === null) return;
+    e.preventDefault();
+    const rect = this.canvas.getBoundingClientRect();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === this.touchId) {
+        const cx = t.clientX - rect.left;
+        const cy = t.clientY - rect.top;
+        const dx = cx - this.joyOriginX;
+        const dy = cy - this.joyOriginY;
+        const maxR = 54;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          const clamped = Math.min(dist, maxR);
+          this.joyCurX = this.joyOriginX + (dx / dist) * clamped;
+          this.joyCurY = this.joyOriginY + (dy / dist) * clamped;
+          const strength = Math.min(1, dist / 28);
+          this.joyDx = (dx / dist) * strength;
+          this.joyDy = (dy / dist) * strength;
+        } else {
+          this.joyCurX = cx;
+          this.joyCurY = cy;
+          this.joyDx = 0;
+          this.joyDy = 0;
+        }
+        break;
+      }
+    }
+  };
+
+  private handleTouchEnd = (e: TouchEvent) => {
+    if (this.touchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.touchId) {
+        this.touchId = null;
+        this.joyDx = 0;
+        this.joyDy = 0;
+        break;
+      }
+    }
+  };
 
   private handleKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase();
@@ -796,11 +870,11 @@ export class GameEngine {
   }
 
   private getMoveSpeed(): number {
-    return 220 * (1 + (this.upgrades.move_speed || 0) * 0.06);
+    return 225 * (1 + (this.upgrades.move_speed || 0) * 0.06);
   }
 
   private getPickupRadius(): number {
-    return 95 * (1 + (this.upgrades.pickup_range || 0) * 0.15);
+    return 98 * (1 + (this.upgrades.pickup_range || 0) * 0.15);
   }
 
   private getXpMult(): number {
@@ -828,7 +902,7 @@ export class GameEngine {
       soundEngine.playDinoRoar();
       this.showBanner(`⚠️ ${WAVE_NAMES[nextWave - 1]}！怪物全面進化升級，菁英首領登場！`, 4.5);
       this.spawnWaveElite(nextWave);
-      this.spawnSurroundRing(14 + nextWave * 4);
+      this.spawnSurroundRing(20 + nextWave * 5);
     }
 
     // 15-minute mark: Stage Clear + Dinosaur Climax!
@@ -876,6 +950,12 @@ export class GameEngine {
       const len = Math.hypot(dx, dy);
       dx /= len;
       dy /= len;
+    } else if (this.touchId !== null && (this.joyDx !== 0 || this.joyDy !== 0)) {
+      dx = this.joyDx;
+      dy = this.joyDy;
+    }
+
+    if (dx !== 0 || dy !== 0) {
       const terrainMult = this.getTerrainSpeedMult(this.playerX, this.playerY);
       const spd = this.getMoveSpeed() * terrainMult;
       const nextX = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + dx * spd * dt));
@@ -883,7 +963,7 @@ export class GameEngine {
       const resolved = this.resolveObstacleCollision(nextX, nextY, 16);
       this.playerX = resolved.x;
       this.playerY = resolved.y;
-      if (dx !== 0) this.playerFacingRight = dx > 0;
+      if (Math.abs(dx) > 0.05) this.playerFacingRight = dx > 0;
       this.playerWalkPhase += dt * 11;
     }
   }
@@ -1018,10 +1098,10 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.id];
       if (!def || def.pattern !== 'orbital') continue;
-      const lvMult = 1 + (w.level - 1) * 0.42;
+      const lvMult = 1 + (w.level - 1) * 0.36;
       specs.push({
-        count: (def.isSuper ? 4 : 2) + w.level,
-        radius: 92 + ringIdx * 36 + w.level * 10,
+        count: Math.min(14, (def.isSuper ? 4 : 2) + w.level),
+        radius: 88 + ringIdx * 34 + w.level * 12,
         damage: Math.round(def.baseDamage * lvMult * this.getAttackMult()),
         color: def.color,
         accentColor: def.accentColor,
@@ -1038,8 +1118,8 @@ export class GameEngine {
       const def = WEAPONS[w.id];
       if (!def) continue;
       if (def.pattern === 'aura_anvil' || w.id === 'void_hammer') {
-        const rad = (def.isSuper ? 128 : 88) + w.level * 12;
-        const dmg = Math.round((def.isSuper ? 22 : 12) * (1 + (w.level - 1) * 0.38) * this.getAttackMult());
+        const rad = (def.isSuper ? 124 : 84) + w.level * 16;
+        const dmg = Math.round((def.isSuper ? 22 : 12) * (1 + (w.level - 1) * 0.34) * this.getAttackMult());
         if (!best || rad > best.radius) {
           best = { radius: rad, damage: dmg, color: def.color };
         }
@@ -1049,7 +1129,7 @@ export class GameEngine {
   }
 
   private updateOrbitalsAndAura(dt: number) {
-    this.orbitalAngle += dt * 3.4;
+    this.orbitalAngle += dt * 3.6;
     for (const [eid, cd] of this.orbitalHitCooldowns.entries()) {
       if (cd - dt <= 0) this.orbitalHitCooldowns.delete(eid);
       else this.orbitalHitCooldowns.set(eid, cd - dt);
@@ -1063,11 +1143,11 @@ export class GameEngine {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
-        const orbRad = spec.isSuper ? 18 : 14;
+        const orbRad = spec.isSuper ? 19 : 15;
         for (const e of this.enemies) {
           if (this.orbitalHitCooldowns.has(e.id)) continue;
           if (Math.hypot(e.x - ox, e.y - oy) <= e.radius + orbRad) {
-            this.orbitalHitCooldowns.set(e.id, 0.24);
+            this.orbitalHitCooldowns.set(e.id, 0.22);
             this.damageEnemy(e, spec.damage, spec.color);
             if (!e.isDino) {
               const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
@@ -1083,7 +1163,7 @@ export class GameEngine {
     if (aura) {
       this.auraTickTimer -= dt;
       if (this.auraTickTimer <= 0) {
-        this.auraTickTimer = 0.42;
+        this.auraTickTimer = 0.4;
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
           if (d <= aura.radius + e.radius) {
@@ -1122,11 +1202,11 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.id];
       if (!def) continue;
-      // Base orbital weapons are purely continuous; super orbitals also fire periodic homing missiles!
       if (def.pattern === 'orbital' && !def.isSuper) continue;
       w.cooldownTimer -= dt;
       if (w.cooldownTimer <= 0) {
-        const cdScale = Math.max(0.45, 1 - (w.level - 1) * 0.11);
+        // Smooth cooldown reduction all the way to Lv.10!
+        const cdScale = Math.max(0.32, 1 - (w.level - 1) * 0.075);
         this.fireWeapon(w);
         w.cooldownTimer = def.baseCooldown * cdScale;
       }
@@ -1136,9 +1216,9 @@ export class GameEngine {
   private fireWeapon(w: WeaponInstance) {
     const def = WEAPONS[w.id];
     if (!def) return;
-    const lvMult = 1 + (w.level - 1) * 0.42;
+    const lvMult = 1 + (w.level - 1) * 0.36;
     const dmg = Math.round(def.baseDamage * lvMult * this.getAttackMult());
-    const target = this.findNearestEnemy(this.playerX, this.playerY, def.range + 220);
+    const target = this.findNearestEnemy(this.playerX, this.playerY, def.range + 220 + w.level * 22);
     const baseAngle = target
       ? Math.atan2(target.y - this.playerY, target.x - this.playerX)
       : this.playerFacingRight
@@ -1150,14 +1230,14 @@ export class GameEngine {
       case 'whip': {
         soundEngine.playSword();
         const dir = this.playerFacingRight ? 1 : -1;
-        const slashW = (def.isSuper ? 180 : 135) + w.level * 22;
-        const slashH = (def.isSuper ? 48 : 38) + w.level * 5;
+        const slashW = (def.isSuper ? 175 : 130) + w.level * 24;
+        const slashH = (def.isSuper ? 46 : 36) + w.level * 5;
         const dirs = w.level >= 3 || def.isSuper ? [dir, -dir] : [dir];
         dirs.forEach((d, idx) => {
           this.projectiles.push({
             x: this.playerX + d * (slashW * 0.55),
             y: this.playerY + (idx === 1 ? -10 : 0),
-            vx: d * 40,
+            vx: d * 45,
             vy: 0,
             radius: slashH * 0.65,
             width: slashW,
@@ -1165,15 +1245,40 @@ export class GameEngine {
             damage: dmg,
             color: def.color,
             accentColor: def.accentColor,
-            life: 0.22,
-            maxLife: 0.22,
+            life: 0.24,
+            maxLife: 0.24,
             pierce: 99,
             hitIds: new Set(),
             kind: 'whip',
-            knockback: 38,
+            knockback: 40,
             slowDuration: slowDur,
           });
         });
+        // Lv.6+ adds upper/lower shockwave slashes for massive area coverage!
+        if (w.level >= 6) {
+          const yOffsets = w.level >= 9 ? [-slashH * 1.15, slashH * 1.15] : [-slashH * 1.1];
+          yOffsets.forEach((yo) => {
+            this.projectiles.push({
+              x: this.playerX,
+              y: this.playerY + yo,
+              vx: 0,
+              vy: 0,
+              radius: slashH * 0.6,
+              width: slashW * 1.25,
+              height: slashH * 0.85,
+              damage: Math.round(dmg * 0.85),
+              color: def.color,
+              accentColor: def.accentColor,
+              life: 0.24,
+              maxLife: 0.24,
+              pierce: 99,
+              hitIds: new Set(),
+              kind: 'whip',
+              knockback: 35,
+              slowDuration: slowDur,
+            });
+          });
+        }
         break;
       }
       case 'fire_zone': {
@@ -1870,40 +1975,43 @@ export class GameEngine {
   }
 
   private updateSpawning(dt: number) {
+    // Frequent surging surround rings every 26 seconds for genuine challenge!
     this.ringSpawnTimer -= dt;
     if (this.ringSpawnTimer <= 0) {
-      this.ringSpawnTimer = 42;
-      this.spawnSurroundRing(12 + this.currentWaveTier * 3);
+      this.ringSpawnTimer = 26;
+      this.spawnSurroundRing(18 + this.currentWaveTier * 5);
     }
 
-    if (this.enemies.length >= 320) return;
+    // High-density monster cap (480!)
+    if (this.enemies.length >= 480) return;
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
 
     const wave = this.currentWaveTier;
-    const batchCount = 3 + wave * 2 + Math.floor(Math.random() * 2);
+    const batchCount = 6 + wave * 3 + Math.floor(Math.random() * 3); // 9 -> 23 monsters per wave pulse!
 
     for (let i = 0; i < batchCount; i++) {
-      if (this.enemies.length >= 320) break;
+      if (this.enemies.length >= 480) break;
       const ang = Math.random() * Math.PI * 2;
-      const dist = 480 + Math.random() * 190;
+      const dist = 410 + Math.random() * 170;
       const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * dist));
       const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * dist));
       if (this.pointHitsObstacle(sx, sy, 18)) continue;
       const kind = this.pickEnemyKind(wave);
-      const isElite = wave >= 2 && Math.random() < 0.035 * wave;
+      const isElite = wave >= 2 && Math.random() < 0.04 * wave;
       this.spawnSingleEnemy(kind, sx, sy, wave, isElite);
     }
 
-    this.spawnTimer = Math.max(0.28, 0.92 - (wave - 1) * 0.14);
+    // Relentless spawn cadence (0.58s at Wave 1 -> 0.18s at Wave 5)
+    this.spawnTimer = Math.max(0.18, 0.58 - (wave - 1) * 0.1);
   }
 
   private spawnSurroundRing(count: number) {
     const wave = this.currentWaveTier;
-    const radius = 430;
+    const radius = 385;
     const kind = this.pickEnemyKind(wave);
     for (let i = 0; i < count; i++) {
-      if (this.enemies.length >= 320) break;
+      if (this.enemies.length >= 480) break;
       const ang = (Math.PI * 2 * i) / count;
       const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
       const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
@@ -1923,42 +2031,42 @@ export class GameEngine {
 
   private spawnSingleEnemy(kind: EnemyKind, sx: number, sy: number, wave: number, isElite: boolean) {
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const waveHpMult = 1 + (wave - 1) * 0.72;
-    const hpScale = stage.difficultyMult * waveHpMult * (isElite ? 3.8 : 1);
-    const spdScale = 1 + (wave - 1) * 0.08;
+    const waveHpMult = 1 + (wave - 1) * 0.85;
+    const hpScale = stage.difficultyMult * waveHpMult * (isElite ? 4.0 : 1);
+    const spdScale = 1.15 + (wave - 1) * 0.1;
 
-    let baseHp = 22;
-    let speed = 72;
+    let baseHp = 24;
+    let speed = 82;
     let radius = 15;
     let xpValue = 7;
 
     switch (kind) {
       case 'slime':
-        baseHp = 18; speed = 64; radius = 14; xpValue = 6; break;
+        baseHp = 20; speed = 74; radius = 14; xpValue = 6; break;
       case 'zombie':
-        baseHp = 26; speed = 72; radius = 15; xpValue = 8; break;
+        baseHp = 28; speed = 84; radius = 15; xpValue = 8; break;
       case 'spider':
-        baseHp = 20; speed = 114; radius = 14; xpValue = 9; break;
+        baseHp = 22; speed = 126; radius = 14; xpValue = 9; break;
       case 'skeleton':
-        baseHp = 26; speed = 66; radius = 15; xpValue = 11; break;
+        baseHp = 28; speed = 76; radius = 15; xpValue = 11; break;
       case 'creeper':
-        baseHp = 34; speed = 88; radius = 16; xpValue = 13; break;
+        baseHp = 38; speed = 98; radius = 16; xpValue = 13; break;
       case 'witch':
-        baseHp = 40; speed = 68; radius = 16; xpValue = 16; break;
+        baseHp = 44; speed = 78; radius = 16; xpValue = 16; break;
       case 'blaze':
-        baseHp = 42; speed = 74; radius = 16; xpValue = 15; break;
+        baseHp = 46; speed = 84; radius = 16; xpValue = 15; break;
       case 'magma':
-        baseHp = 48; speed = 66; radius = 18; xpValue = 14; break;
+        baseHp = 52; speed = 76; radius = 18; xpValue = 14; break;
       case 'ghast':
-        baseHp = 60; speed = 60; radius = 21; xpValue = 20; break;
+        baseHp = 65; speed = 68; radius = 21; xpValue = 20; break;
       case 'golem':
-        baseHp = 95; speed = 56; radius = 22; xpValue = 26; break;
+        baseHp = 105; speed = 64; radius = 22; xpValue = 26; break;
       case 'enderman':
-        baseHp = 52; speed = 104; radius = 17; xpValue = 19; break;
+        baseHp = 58; speed = 116; radius = 17; xpValue = 19; break;
       case 'shulker':
-        baseHp = 68; speed = 54; radius = 18; xpValue = 22; break;
+        baseHp = 74; speed = 62; radius = 18; xpValue = 22; break;
       case 'warden':
-        baseHp = 125; speed = 78; radius = 24; xpValue = 36; break;
+        baseHp = 140; speed = 88; radius = 24; xpValue = 36; break;
     }
 
     if (isElite) {
@@ -1979,7 +2087,7 @@ export class GameEngine {
       speed: speed * spdScale,
       xpValue,
       goldChance: isElite ? 1.0 : 0.24,
-      shootTimer: 1.4 + Math.random() * 1.8,
+      shootTimer: 1.1 + Math.random() * 1.4,
       slowTimer: 0,
       hurtTimer: 0,
       walkPhase: Math.random() * 6,
@@ -2022,7 +2130,7 @@ export class GameEngine {
     const sx = this.playerX + Math.cos(ang) * 420;
     const sy = this.playerY + Math.sin(ang) * 420;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(7500 * stage.difficultyMult);
+    const maxHp = Math.round(9000 * stage.difficultyMult);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: 'dino',
@@ -2033,7 +2141,7 @@ export class GameEngine {
       radius: 44,
       hp: overrideHp ?? maxHp,
       maxHp,
-      speed: 180 + this.stageId * 14,
+      speed: 192 + this.stageId * 14,
       xpValue: 500,
       goldChance: 1,
       shootTimer: 99,
@@ -2048,8 +2156,10 @@ export class GameEngine {
   private updateEnemies(dt: number) {
     const isFrozen = this.freezeTimer > 0;
     const alive: Enemy[] = [];
+    const total = this.enemies.length;
 
-    for (const e of this.enemies) {
+    for (let i = 0; i < total; i++) {
+      const e = this.enemies[i];
       if (e.hp <= 0) {
         this.handleEnemyKilled(e);
         continue;
@@ -2062,6 +2172,11 @@ export class GameEngine {
       const dist = Math.hypot(dx, dy) || 1;
       e.facingRight = dx >= 0;
 
+      // Despawn very far stragglers so fresh hordes keep surging around the player
+      if (!e.isDino && !e.isElite && dist > 1150) {
+        continue;
+      }
+
       let moveMult = 1;
       if (isFrozen) {
         moveMult = e.isDino ? 0.22 : 0;
@@ -2071,8 +2186,27 @@ export class GameEngine {
 
       if (moveMult > 0) {
         const spd = e.speed * moveMult;
-        const nx = e.x + (dx / dist) * spd * dt;
-        const ny = e.y + (dy / dist) * spd * dt;
+        let nx = e.x + (dx / dist) * spd * dt;
+        let ny = e.y + (dy / dist) * spd * dt;
+
+        // Lightweight neighbor separation so monsters form a dense surging wall instead of stacking on 1 point
+        if (!e.isDino && i > 0) {
+          const checkStart = Math.max(0, i - 6);
+          for (let j = checkStart; j < i; j++) {
+            const o = this.enemies[j];
+            const sdx = nx - o.x;
+            const sdy = ny - o.y;
+            const minD = e.radius + o.radius - 4;
+            const dSq = sdx * sdx + sdy * sdy;
+            if (dSq > 0.1 && dSq < minD * minD) {
+              const d = Math.sqrt(dSq);
+              const push = (minD - d) * 0.35;
+              nx += (sdx / d) * push;
+              ny += (sdy / d) * push;
+            }
+          }
+        }
+
         const canFly = e.isDino || e.kind === 'ghast' || e.kind === 'blaze';
         if (canFly) {
           e.x = nx;
@@ -2085,7 +2219,7 @@ export class GameEngine {
         e.walkPhase += dt * (e.isDino ? 8 : 7);
       }
 
-      if (!isFrozen && !e.isDino && dist < 460) {
+      if (!isFrozen && !e.isDino && dist < 480) {
         if (
           e.kind === 'skeleton' ||
           e.kind === 'witch' ||
@@ -2098,7 +2232,7 @@ export class GameEngine {
           if (e.shootTimer <= 0) {
             this.fireEnemyBullets(e, Math.atan2(dy, dx));
             e.shootTimer =
-              e.kind === 'shulker' ? 2.3 : e.kind === 'warden' ? 2.5 : e.kind === 'witch' ? 2.6 : 3.0;
+              e.kind === 'shulker' ? 2.0 : e.kind === 'warden' ? 2.1 : e.kind === 'witch' ? 2.3 : 2.6;
           }
         }
       }
@@ -2402,23 +2536,47 @@ export class GameEngine {
   }
 
   private openLevelUpModal() {
-    const pool = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5).slice(0, 3);
     const baseLv = this.characterId === 'lin_salmon' ? 2 : 1;
-
-    const choices: LevelUpChoice[] = pool.map((wId) => ({
-      uid: nextUid('choice'),
-      weaponId: wId,
-      displayLevel: Math.min(MAX_WEAPON_LEVEL, baseLv),
-    }));
+    let choices: LevelUpChoice[] = [];
 
     if (this.weapons.length >= MAX_WEAPON_SLOTS) {
-      choices[2] = {
+      // Offer up to 2 owned weapons under Lv.10 so players can smoothly upgrade to Lv.10!
+      const upgradeable = this.weapons
+        .filter((w) => w.level < MAX_WEAPON_LEVEL)
+        .sort(() => Math.random() - 0.5);
+      const uniqueIds: WeaponId[] = [];
+      for (const w of upgradeable) {
+        if (!uniqueIds.includes(w.id)) uniqueIds.push(w.id);
+        if (uniqueIds.length >= 2) break;
+      }
+      choices = uniqueIds.map((wId) => {
+        const owned = this.weapons.find((w) => w.id === wId && w.level < MAX_WEAPON_LEVEL)!;
+        return {
+          uid: nextUid('choice'),
+          weaponId: wId,
+          displayLevel: Math.min(MAX_WEAPON_LEVEL, owned.level + 1),
+        };
+      });
+      // Fill remaining choices with base weapons or Gold+Heal pack
+      const extras = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5);
+      while (choices.length < 2) {
+        const wId = extras.pop() || BASE_WEAPON_IDS[0];
+        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: baseLv });
+      }
+      choices.push({
         uid: nextUid('choice'),
-        weaponId: pool[2],
+        weaponId: extras[0] || BASE_WEAPON_IDS[0],
         displayLevel: baseLv,
         isBonusGold: true,
-        goldAmount: 80 + this.level * 5,
-      };
+        goldAmount: 90 + this.level * 6,
+      });
+    } else {
+      const pool = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5).slice(0, 3);
+      choices = pool.map((wId) => ({
+        uid: nextUid('choice'),
+        weaponId: wId,
+        displayLevel: Math.min(MAX_WEAPON_LEVEL, baseLv),
+      }));
     }
 
     this.levelUpChoices = choices;
@@ -2807,6 +2965,27 @@ export class GameEngine {
       const pulse = (Math.sin(Date.now() / 220) + 1) * 0.04;
       ctx.fillStyle = `rgba(220, 38, 38, ${pulse})`;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    // Floating Virtual Joystick overlay for iPad / Phone touch play
+    if (this.touchId !== null) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(this.joyOriginX, this.joyOriginY, 54, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(this.joyCurX, this.joyCurY, 22, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#0c0e14';
+      ctx.stroke();
+      ctx.restore();
     }
   }
 

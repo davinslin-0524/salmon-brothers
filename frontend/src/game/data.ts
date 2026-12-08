@@ -13,7 +13,7 @@ import {
 
 export const STAGE_DURATION_SECONDS = 15 * 60; // 15 minutes = 900 seconds
 export const MAX_WEAPON_SLOTS = 8;
-export const MAX_WEAPON_LEVEL = 5;
+export const MAX_WEAPON_LEVEL = 10;
 export const MAX_ITEM_SLOTS = 3;
 
 export const CHARACTERS: Record<CharacterId, CharacterDef> = {
@@ -35,7 +35,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     name: '林鮭魚',
     title: '聰明的哥哥',
     personality: '兄弟中的哥哥，個性溫和但頭腦聰明',
-    specialText: '每次拿到武器，都會自動多加 1 級（上限 Lv.5）',
+    specialText: '每次拿到武器，都會自動多加 1 級（上限 Lv.10）',
     partnerText: '夥伴技能：自動發射追蹤附魔箭支援，並讓全隊獲得經驗值 +10%',
     primaryColor: '#ff7b54',
     accentColor: '#ffe0b5',

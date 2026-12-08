@@ -148,8 +148,19 @@ export const GameView: React.FC<Props> = ({
   const stageDef = STAGES[actualStageId - 1] || STAGES[0];
 
   return (
-    <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
-      <canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} />
+    <div
+      style={{
+        position: 'relative',
+        width: '100vw',
+        height: '100dvh',
+        overflow: 'hidden',
+        touchAction: 'none',
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        style={{ display: 'block', width: '100%', height: '100%', touchAction: 'none' }}
+      />
 
       {hud && (
         <>
@@ -306,7 +317,7 @@ export const GameView: React.FC<Props> = ({
                               style={{
                                 fontSize: 9,
                                 fontWeight: 900,
-                                color: w.level >= 5 ? '#facc15' : '#e2e8f0',
+                                color: w.level >= 10 ? '#facc15' : '#e2e8f0',
                                 lineHeight: 1,
                               }}
                             >
