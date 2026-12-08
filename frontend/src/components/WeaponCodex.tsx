@@ -26,7 +26,7 @@ export const WeaponCodex: React.FC<Props> = ({ discovered }) => {
             武器配對圖鑑（共 {totalCount} 種・已發現 {discoveredSet.size} / {totalCount}）
           </h3>
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-            {BASE_WEAPON_IDS.length} 種基礎風格武器（嚴格分為 12 組兩兩專屬配對，僅能同組融合、不可跨組融合）＋ {SUPER_WEAPON_IDS.length} 種同組專屬超武！
+            {BASE_WEAPON_IDS.length} 種基礎武器（上限 Lv.5，兩把同組搭檔皆達 Lv.5 才能融合、不可跨組）＋ {SUPER_WEAPON_IDS.length} 種同組專屬超武（上限 Lv.10）！
           </div>
         </div>
 

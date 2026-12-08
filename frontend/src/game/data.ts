@@ -13,6 +13,8 @@ import {
 
 export const STAGE_DURATION_SECONDS = 15 * 60; // 15 minutes = 900 seconds
 export const MAX_WEAPON_SLOTS = 6;
+export const MAX_BASE_WEAPON_LEVEL = 5;
+export const MAX_SUPER_WEAPON_LEVEL = 10;
 export const MAX_WEAPON_LEVEL = 10;
 export const MAX_ITEM_SLOTS = 3;
 
@@ -597,7 +599,11 @@ export const BASE_WEAPON_IDS: WeaponId[] = BASE_WEAPONS_LIST.map((w) => w.id);
 export const SUPER_WEAPON_IDS: WeaponId[] = SUPER_WEAPONS_LIST.map((w) => w.id);
 export const ALL_WEAPON_IDS: WeaponId[] = [...BASE_WEAPON_IDS, ...SUPER_WEAPON_IDS];
 
-// Strictly 1-to-1 paired fusion: only exact pair partners in the same group can fuse into their group's Super Weapon!
+export function getWeaponMaxLevel(id: WeaponId): number {
+  return WEAPONS[id]?.isSuper ? MAX_SUPER_WEAPON_LEVEL : MAX_BASE_WEAPON_LEVEL;
+}
+
+// Strictly 1-to-1 paired fusion: only exact pair partners in the same group at Lv.5 can fuse into their group's Super Weapon!
 export function findSuperFusionResult(a: WeaponId, b: WeaponId): WeaponId | null {
   for (const superId of SUPER_WEAPON_IDS) {
     const recipe = WEAPONS[superId].recipe;
@@ -612,17 +618,20 @@ export function findSuperFusionResult(a: WeaponId, b: WeaponId): WeaponId | null
 export function canFuseWeapons(
   a: { id: WeaponId; level: number },
   b: { id: WeaponId; level: number }
-): { canFuse: boolean; resultId?: WeaponId; resultLevel?: number; isSuper?: boolean } {
-  // 1. Same weapon (identical ID) -> level up (Lv.1 -> Lv.10)
-  if (a.id === b.id && Math.max(a.level, b.level) < MAX_WEAPON_LEVEL) {
-    const lv = Math.min(MAX_WEAPON_LEVEL, Math.max(a.level, b.level) + 1);
+): { canFuse: boolean; resultId?: WeaponId; resultLevel?: number; isSuper?: boolean; needLv5?: boolean } {
+  // 1. Same weapon (identical ID) -> level up (Base max Lv.5, Super max Lv.10)
+  const maxLv = getWeaponMaxLevel(a.id);
+  if (a.id === b.id && Math.max(a.level, b.level) < maxLv) {
+    const lv = Math.min(maxLv, Math.max(a.level, b.level) + 1);
     return { canFuse: true, resultId: a.id, resultLevel: lv, isSuper: WEAPONS[a.id]?.isSuper };
   }
-  // 2. Exclusive pair partner in the exact same group -> Group Super Weapon (NO cross-group fusion!)
+  // 2. Exclusive pair partner in the exact same group -> must BOTH be Lv.5 to fuse into Super Weapon (starts Lv.1, max Lv.10)!
   const superId = findSuperFusionResult(a.id, b.id);
   if (superId) {
-    const lv = Math.min(MAX_WEAPON_LEVEL, Math.ceil((a.level + b.level) / 2) + 1);
-    return { canFuse: true, resultId: superId, resultLevel: lv, isSuper: true };
+    if (a.level >= MAX_BASE_WEAPON_LEVEL && b.level >= MAX_BASE_WEAPON_LEVEL) {
+      return { canFuse: true, resultId: superId, resultLevel: 1, isSuper: true };
+    }
+    return { canFuse: false, needLv5: true };
   }
   return { canFuse: false };
 }

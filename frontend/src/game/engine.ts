@@ -3,9 +3,9 @@ import {
   BASE_WEAPON_IDS,
   canFuseWeapons,
   CHARACTERS,
+  getWeaponMaxLevel,
   HIDDEN_SECRETS,
   ITEM_IDS,
-  MAX_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
   STAGE_DURATION_SECONDS,
   STAGES,
@@ -58,7 +58,10 @@ interface TerrainPatch {
     | 'wheat_field'
     | 'ice_lake'
     | 'campfire_pad'
-    | 'ancient_plaza';
+    | 'ancient_plaza'
+    | 'wood_bridge'
+    | 'ender_portal'
+    | 'village_shrine';
 }
 
 type WorldPropKind =
@@ -342,12 +345,13 @@ export class GameEngine {
   private freezeTimer = 0;
   private revivesLeft = 0;
 
-  // Hidden Map Secrets (exploration collectibles) & Campfire healing
+  // Hidden Map Secrets (exploration collectibles), Campfire healing & Ender Portals
   private collectedSecrets = new Set<string>();
   private secretAtkBonus = 0;
   private secretSpeedBonus = 0;
   private secretXpBonus = 0;
   private campfireHealTimer = 4;
+  private portalCooldown = 0;
 
   // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
@@ -448,9 +452,13 @@ export class GameEngine {
       const py = baseY + Math.floor(rand() * 8) * TILE_SIZE;
       let kind: TerrainPatch['kind'] = 'path';
       const rRoll = rand();
-      if (rRoll < 0.1) {
+      if (rRoll < 0.08) {
         kind = 'campfire_pad'; // Restoring campfire plaza!
-      } else if (rRoll < 0.2) {
+      } else if (rRoll < 0.14) {
+        kind = 'ender_portal'; // Ender warp portal!
+      } else if (rRoll < 0.22) {
+        kind = 'village_shrine'; // Pixel village shrine plaza!
+      } else if (rRoll < 0.28) {
         kind = 'ancient_plaza';
       } else if (this.stageId === 2) {
         kind = rand() < 0.55 ? 'soulsand' : 'lava';
@@ -458,18 +466,54 @@ export class GameEngine {
         kind = rand() < 0.55 ? 'speedpad' : 'chorus';
       } else {
         if (centerSeason === 'spring') {
-          kind = rRoll < 0.5 ? 'flower_bed' : rRoll < 0.78 ? 'water' : 'path';
+          kind = rRoll < 0.52 ? 'flower_bed' : rRoll < 0.78 ? 'water' : 'path';
         } else if (centerSeason === 'summer') {
-          kind = rRoll < 0.45 ? 'flower_bed' : rRoll < 0.72 ? 'water' : 'path';
+          kind = rRoll < 0.48 ? 'flower_bed' : rRoll < 0.74 ? 'water' : 'path';
         } else if (centerSeason === 'autumn') {
-          kind = rRoll < 0.58 ? 'wheat_field' : rRoll < 0.8 ? 'path' : 'water';
+          kind = rRoll < 0.6 ? 'wheat_field' : rRoll < 0.8 ? 'path' : 'water';
         } else {
-          kind = rRoll < 0.58 ? 'ice_lake' : rRoll < 0.82 ? 'speedpad' : 'ancient_plaza';
+          kind = rRoll < 0.6 ? 'ice_lake' : rRoll < 0.82 ? 'speedpad' : 'ancient_plaza';
         }
       }
-      const finalW = kind === 'campfire_pad' ? TILE_SIZE * 2 : pw;
-      const finalH = kind === 'campfire_pad' ? TILE_SIZE * 2 : ph;
+      const finalW =
+        kind === 'campfire_pad'
+          ? TILE_SIZE * 2
+          : kind === 'ender_portal'
+          ? TILE_SIZE * 1.5
+          : kind === 'village_shrine'
+          ? TILE_SIZE * 3
+          : pw;
+      const finalH =
+        kind === 'campfire_pad'
+          ? TILE_SIZE * 2
+          : kind === 'ender_portal'
+          ? TILE_SIZE * 1.5
+          : kind === 'village_shrine'
+          ? TILE_SIZE * 3
+          : ph;
       chunk.patches.push({ x: px, y: py, w: finalW, h: finalH, kind });
+
+      // 55% chance to build a wooden bridge spanning across water!
+      if (kind === 'water' && rand() < 0.55) {
+        const horiz = rand() < 0.5;
+        if (horiz) {
+          chunk.patches.push({
+            x: px - 12,
+            y: py + finalH / 2 - 20,
+            w: finalW + 24,
+            h: 40,
+            kind: 'wood_bridge',
+          });
+        } else {
+          chunk.patches.push({
+            x: px + finalW / 2 - 20,
+            y: py - 12,
+            w: 40,
+            h: finalH + 24,
+            kind: 'wood_bridge',
+          });
+        }
+      }
     }
 
     // 2. Solid seasonal obstacles (2 to 3 per chunk, spaced cleanly)
@@ -641,11 +685,17 @@ export class GameEngine {
 
   private getTerrainSpeedMult(x: number, y: number): number {
     const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    // Check wooden bridges first so walking across a bridge over water gives a speed boost!
+    for (const p of ch.patches) {
+      if (p.kind === 'wood_bridge' && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+        return 1.12;
+      }
+    }
     for (const p of ch.patches) {
       if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
         if (p.kind === 'water' || p.kind === 'soulsand') return 0.78;
         if (p.kind === 'speedpad' || p.kind === 'ice_lake') return 1.28;
-        if (p.kind === 'path' || p.kind === 'ancient_plaza') return 1.1;
+        if (p.kind === 'path' || p.kind === 'ancient_plaza' || p.kind === 'village_shrine') return 1.1;
         if (p.kind === 'wheat_field') return 1.05;
       }
     }
@@ -656,6 +706,16 @@ export class GameEngine {
     const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
     for (const p of ch.patches) {
       if (p.kind === 'campfire_pad' && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isOnEnderPortal(x: number, y: number): boolean {
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const p of ch.patches) {
+      if (p.kind === 'ender_portal' && x >= p.x + 8 && x <= p.x + p.w - 8 && y >= p.y + 8 && y <= p.y + p.h - 8) {
         return true;
       }
     }
@@ -838,37 +898,55 @@ export class GameEngine {
       this.hp = Math.min(this.maxHp, this.hp + 2);
       soundEngine.playCoin();
       this.addFloatingText(this.playerX, this.playerY - 30, `+${choice.goldAmount} 金幣 +2 血`, '#fde047', 16);
-    } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
-      this.weapons.push({
-        uid: nextUid('w'),
-        id: choice.weaponId,
-        level: choice.displayLevel,
-        cooldownTimer: 0.1,
-      });
-      this.discoveredWeapons.add(choice.weaponId);
-      soundEngine.playPickup();
-      this.addFloatingText(
-        this.playerX,
-        this.playerY - 30,
-        `獲得 ${WEAPONS[choice.weaponId].name} Lv.${choice.displayLevel}`,
-        WEAPONS[choice.weaponId].color,
-        15
-      );
     } else {
-      const existing = this.weapons.find((w) => w.id === choice.weaponId && w.level < MAX_WEAPON_LEVEL);
-      if (existing) {
-        existing.level = Math.min(MAX_WEAPON_LEVEL, existing.level + 1);
+      const maxLv = getWeaponMaxLevel(choice.weaponId);
+      const existingUpgradeable =
+        choice.displayLevel > 1
+          ? this.weapons.find((w) => w.id === choice.weaponId && w.level < maxLv)
+          : undefined;
+      if (existingUpgradeable) {
+        existingUpgradeable.level = Math.min(maxLv, existingUpgradeable.level + 1);
         soundEngine.playFuse(false);
         this.addFloatingText(
           this.playerX,
           this.playerY - 30,
-          `${WEAPONS[existing.id].name} 升級至 Lv.${existing.level}!`,
+          `${WEAPONS[existingUpgradeable.id].name} 升級至 Lv.${existingUpgradeable.level}!`,
           '#fde047',
           15
         );
+      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
+        this.weapons.push({
+          uid: nextUid('w'),
+          id: choice.weaponId,
+          level: Math.min(maxLv, choice.displayLevel),
+          cooldownTimer: 0.1,
+          maxCooldown: WEAPONS[choice.weaponId]?.baseCooldown ?? 1.0,
+        });
+        this.discoveredWeapons.add(choice.weaponId);
+        soundEngine.playPickup();
+        this.addFloatingText(
+          this.playerX,
+          this.playerY - 30,
+          `獲得 ${WEAPONS[choice.weaponId].name} Lv.${choice.displayLevel}`,
+          WEAPONS[choice.weaponId].color,
+          15
+        );
       } else {
-        this.gold += 50;
-        soundEngine.playCoin();
+        const existing = this.weapons.find((w) => w.id === choice.weaponId && w.level < maxLv);
+        if (existing) {
+          existing.level = Math.min(maxLv, existing.level + 1);
+          soundEngine.playFuse(false);
+          this.addFloatingText(
+            this.playerX,
+            this.playerY - 30,
+            `${WEAPONS[existing.id].name} 升級至 Lv.${existing.level}!`,
+            '#fde047',
+            15
+          );
+        } else {
+          this.gold += 50;
+          soundEngine.playCoin();
+        }
       }
     }
 
@@ -887,7 +965,13 @@ export class GameEngine {
     if (!wA || !wB) return false;
 
     const check = canFuseWeapons(wA, wB);
-    if (!check.canFuse || !check.resultId || !check.resultLevel) return false;
+    if (!check.canFuse || !check.resultId || !check.resultLevel) {
+      if (check.needLv5) {
+        this.showBanner('⚠ 兩把同組基礎武器都必須升到 Lv.5 才能融合進化超武！', 2.8);
+        this.emitHud();
+      }
+      return false;
+    }
 
     const low = Math.min(indexA, indexB);
     const high = Math.max(indexA, indexB);
@@ -1163,6 +1247,36 @@ export class GameEngine {
     } else {
       this.campfireHealTimer = Math.min(4, this.campfireHealTimer + dt * 0.5);
     }
+
+    // Ender Warp Portal: teleports player & partner safely to a fresh seasonal spot with 2s invincibility!
+    if (this.portalCooldown > 0) {
+      this.portalCooldown = Math.max(0, this.portalCooldown - dt);
+    } else if (this.isOnEnderPortal(this.playerX, this.playerY)) {
+      this.portalCooldown = 12;
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 1400 + Math.random() * 1600;
+      const nx = Math.max(-WORLD_HALF + 300, Math.min(WORLD_HALF - 300, this.playerX + Math.cos(ang) * dist));
+      const ny = Math.max(-WORLD_HALF + 300, Math.min(WORLD_HALF - 300, this.playerY + Math.sin(ang) * dist));
+      const safe = this.resolveObstacleCollision(nx, ny, 24);
+      this.playerX = safe.x;
+      this.playerY = safe.y;
+      this.partnerX = safe.x - 42;
+      this.partnerY = safe.y + 18;
+      this.invincibleTimer = Math.max(this.invincibleTimer, 2.0);
+      this.enemyBullets = [];
+      soundEngine.playFuse(true);
+      this.shockwaves.push({
+        x: safe.x,
+        y: safe.y,
+        radius: 14,
+        maxRadius: 210,
+        color: '#a855f7',
+        life: 0.55,
+        maxLife: 0.55,
+      });
+      const destSeason = this.getSeasonAt(safe.x, safe.y);
+      this.showBanner(`🌀 終界傳送門躍遷！抵達 ${SEASON_PALETTES[destSeason].label}（2秒無敵）`, 3.4);
+    }
   }
 
   private collectHiddenSecret(sec: HiddenSecretNode) {
@@ -1205,10 +1319,11 @@ export class GameEngine {
         break;
       case 'salmon_stele': {
         this.gold += 200;
-        const upgradable = this.weapons.filter((w) => w.level < MAX_WEAPON_LEVEL);
+        const upgradable = this.weapons.filter((w) => w.level < getWeaponMaxLevel(w.id));
         if (upgradable.length > 0) {
           const picked = upgradable[Math.floor(Math.random() * upgradable.length)];
-          picked.level = Math.min(MAX_WEAPON_LEVEL, picked.level + 1);
+          const maxLv = getWeaponMaxLevel(picked.id);
+          picked.level = Math.min(maxLv, picked.level + 1);
           this.addFloatingText(this.playerX, this.playerY - 52, `${WEAPONS[picked.id].name} Lv.${picked.level}!`, '#fde047', 16);
         }
         break;
@@ -1387,6 +1502,10 @@ export class GameEngine {
     this.updateProjectiles(dt);
     this.updateEnemies(dt);
     this.updateEnemyBullets(dt);
+
+    // Switch to Epic Boss Battle BGM whenever a Mini-Boss or Dinosaur is active!
+    const hasBossAlive = this.enemies.some((e) => e.isMiniBoss || e.isDino);
+    soundEngine.setBossBgm(hasBossAlive);
     this.updatePickups(dt);
     this.updateEffects(dt);
   }
@@ -1639,11 +1758,11 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.id];
       if (!def || def.pattern !== 'orbital') continue;
-      const lvMult = 1 + (w.level - 1) * 0.36;
+      const lvMult = 1 + (w.level - 1) * 0.14;
       specs.push({
         weaponId: w.id,
-        count: Math.min(14, (def.isSuper ? 4 : 2) + w.level),
-        radius: 88 + ringIdx * 34 + w.level * 12,
+        count: Math.min(10, (def.isSuper ? 3 : 2) + Math.floor(w.level / 2)),
+        radius: 88 + ringIdx * 34 + w.level * 7,
         damage: Math.round(def.baseDamage * lvMult * this.getAttackMult()),
         color: def.color,
         accentColor: def.accentColor,
@@ -1660,8 +1779,8 @@ export class GameEngine {
       const def = WEAPONS[w.id];
       if (!def) continue;
       if (def.pattern === 'aura_anvil' || w.id === 'void_hammer') {
-        const rad = (def.isSuper ? 124 : 84) + w.level * 16;
-        const dmg = Math.round((def.isSuper ? 22 : 12) * (1 + (w.level - 1) * 0.34) * this.getAttackMult());
+        const rad = (def.isSuper ? 120 : 84) + w.level * 10;
+        const dmg = Math.round((def.isSuper ? 22 : 12) * (1 + (w.level - 1) * 0.14) * this.getAttackMult());
         if (!best || rad > best.radius) {
           best = { radius: rad, damage: dmg, color: def.color };
         }
@@ -1751,8 +1870,8 @@ export class GameEngine {
       }
       w.cooldownTimer -= dt;
       if (w.cooldownTimer <= 0) {
-        // Balanced cooldown reduction with a strict minimum cooldown floor to prevent infinite combos
-        const cdScale = Math.max(0.55, 1 - (w.level - 1) * 0.05);
+        // Modest steady cooldown improvement per level with strict floor
+        const cdScale = Math.max(0.62, 1 - (w.level - 1) * 0.04);
         const minCd = def.isSuper ? 0.9 : 0.65;
         const cd = Math.max(minCd, def.baseCooldown * cdScale);
         this.fireWeapon(w);
@@ -1765,7 +1884,7 @@ export class GameEngine {
   private fireWeapon(w: WeaponInstance) {
     const def = WEAPONS[w.id];
     if (!def) return;
-    const lvMult = 1 + (w.level - 1) * 0.36;
+    const lvMult = 1 + (w.level - 1) * 0.14;
     const dmg = Math.round(def.baseDamage * lvMult * this.getAttackMult());
     const target = this.findNearestEnemy(this.playerX, this.playerY, def.range + 220 + w.level * 22);
     const baseAngle = target
@@ -2595,7 +2714,7 @@ export class GameEngine {
     const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 380));
     const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 380));
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(115 * cfg.hpMult * stage.difficultyMult * minScale);
+    const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * minScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: cfg.kind,
@@ -2603,13 +2722,13 @@ export class GameEngine {
       y: sy,
       vx: 0,
       vy: 0,
-      radius: 36,
+      radius: 38,
       hp: maxHp,
       maxHp,
-      speed: cfg.speed * minScale,
-      xpValue: 160 * wave,
+      speed: cfg.speed * 1.06 * minScale,
+      xpValue: 200 * wave,
       goldChance: 1.0,
-      shootTimer: 1.0,
+      shootTimer: 0.9,
       slowTimer: 0,
       hurtTimer: 0,
       walkPhase: 0,
@@ -2617,7 +2736,7 @@ export class GameEngine {
       isElite: true,
       isMiniBoss: true,
       bossName: cfg.name,
-      bossSkillTimer: 2.4,
+      bossSkillTimer: 2.0,
       bossSkillCount: 0,
     });
     return cfg.name;
@@ -2816,9 +2935,9 @@ export class GameEngine {
 
       // Challenging Mini-Boss Special Skills (Bullet-Hell Rings, Dash Lunge, Guard Summons!)
       if (e.isMiniBoss && !isFrozen && dist < 760) {
-        e.bossSkillTimer = (e.bossSkillTimer ?? 2.6) - dt;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt;
         if (e.bossSkillTimer <= 0) {
-          e.bossSkillTimer = 2.6;
+          e.bossSkillTimer = 2.1;
           this.triggerMiniBossSkill(e, dx, dy, dist);
         }
       }
@@ -3368,21 +3487,23 @@ export class GameEngine {
     let choices: LevelUpChoice[] = [];
     this.levelUpTitle = customTitle ?? null;
 
+    const upgradeableOwned = this.weapons
+      .filter((w) => w.level < getWeaponMaxLevel(w.id))
+      .sort(() => Math.random() - 0.5);
+
     if (this.weapons.length >= MAX_WEAPON_SLOTS) {
-      const upgradeable = this.weapons
-        .filter((w) => w.level < MAX_WEAPON_LEVEL)
-        .sort(() => Math.random() - 0.5);
       const uniqueIds: WeaponId[] = [];
-      for (const w of upgradeable) {
+      for (const w of upgradeableOwned) {
         if (!uniqueIds.includes(w.id)) uniqueIds.push(w.id);
         if (uniqueIds.length >= choiceCount - 1) break;
       }
       choices = uniqueIds.map((wId) => {
-        const owned = this.weapons.find((w) => w.id === wId && w.level < MAX_WEAPON_LEVEL)!;
+        const maxLv = getWeaponMaxLevel(wId);
+        const owned = this.weapons.find((w) => w.id === wId && w.level < maxLv)!;
         return {
           uid: nextUid('choice'),
           weaponId: wId,
-          displayLevel: Math.min(MAX_WEAPON_LEVEL, owned.level + 1),
+          displayLevel: Math.min(maxLv, owned.level + 1),
         };
       });
       const extras = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5);
@@ -3398,12 +3519,39 @@ export class GameEngine {
         goldAmount: 90 + this.level * 6,
       });
     } else {
-      const pool = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5).slice(0, choiceCount);
-      choices = pool.map((wId) => ({
-        uid: nextUid('choice'),
-        weaponId: wId,
-        displayLevel: 1,
-      }));
+      // Mix 1 owned-weapon upgrade (so players can smoothly reach Lv.5 to fuse & Lv.10 on super!) + fresh base weapons
+      const usedIds = new Set<WeaponId>();
+      if (upgradeableOwned.length > 0 && Math.random() < 0.72) {
+        const target = upgradeableOwned[0];
+        const maxLv = getWeaponMaxLevel(target.id);
+        usedIds.add(target.id);
+        choices.push({
+          uid: nextUid('choice'),
+          weaponId: target.id,
+          displayLevel: Math.min(maxLv, target.level + 1),
+        });
+      }
+      // Slight chance to offer the pair partner of an owned base weapon to reward planning!
+      const partnerCandidates: WeaponId[] = [];
+      for (const w of this.weapons) {
+        const pid = WEAPONS[w.id]?.pairPartnerId;
+        if (pid && !this.weapons.some((ow) => ow.id === pid) && !usedIds.has(pid)) {
+          partnerCandidates.push(pid);
+        }
+      }
+      if (partnerCandidates.length > 0 && choices.length < choiceCount && Math.random() < 0.55) {
+        const pId = partnerCandidates[Math.floor(Math.random() * partnerCandidates.length)];
+        usedIds.add(pId);
+        choices.push({ uid: nextUid('choice'), weaponId: pId, displayLevel: 1 });
+      }
+      const pool = [...BASE_WEAPON_IDS]
+        .filter((id) => !usedIds.has(id))
+        .sort(() => Math.random() - 0.5);
+      while (choices.length < choiceCount && pool.length > 0) {
+        const wId = pool.pop()!;
+        usedIds.add(wId);
+        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: 1 });
+      }
     }
 
     this.levelUpChoices = choices;
@@ -3667,6 +3815,78 @@ export class GameEngine {
           ctx.strokeStyle = '#7dd3fc';
           ctx.lineWidth = 3;
           ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+        } else if (p.kind === 'wood_bridge') {
+          // Pixel wooden plank bridge with side railings over water!
+          ctx.fillStyle = '#92400e';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          const horiz = p.w >= p.h;
+          ctx.fillStyle = '#b45309';
+          if (horiz) {
+            for (let bx = p.x + 4; bx < p.x + p.w - 4; bx += 12) {
+              ctx.fillRect(bx, p.y + 4, 8, p.h - 8);
+            }
+            ctx.fillStyle = '#451a03';
+            ctx.fillRect(p.x, p.y, p.w, 4);
+            ctx.fillRect(p.x, p.y + p.h - 4, p.w, 4);
+          } else {
+            for (let by = p.y + 4; by < p.y + p.h - 4; by += 12) {
+              ctx.fillRect(p.x + 4, by, p.w - 8, 8);
+            }
+            ctx.fillStyle = '#451a03';
+            ctx.fillRect(p.x, p.y, 4, p.h);
+            ctx.fillRect(p.x + p.w - 4, p.y, 4, p.h);
+          }
+        } else if (p.kind === 'ender_portal') {
+          // Swirling soft purple Ender Warp Portal
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          const r = Math.min(p.w, p.h) * 0.45;
+          ctx.fillStyle = '#1e1b4b';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#a855f7';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+          const pg = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+          pg.addColorStop(0, '#f0abfc');
+          pg.addColorStop(0.55, '#9333ea');
+          pg.addColorStop(1, 'rgba(30, 27, 75, 0)');
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.save();
+          ctx.strokeStyle = '#e9d5ff';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 0.72, nowSec * 1.1, nowSec * 1.1 + Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (p.kind === 'village_shrine') {
+          // Cozy Minecraft Village Shrine Plaza with cobblestone border & central golden altar
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(p.x + 8, p.y + 8, p.w - 16, p.h - 16);
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+          // 4 corner wooden pillars
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(p.x + 10, p.y + 10, 12, 12);
+          ctx.fillRect(p.x + p.w - 22, p.y + 10, 12, 12);
+          ctx.fillRect(p.x + 10, p.y + p.h - 22, 12, 12);
+          ctx.fillRect(p.x + p.w - 22, p.y + p.h - 22, 12, 12);
+          // Central warm golden carpet & lantern emblem
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          ctx.fillStyle = '#b91c1c';
+          ctx.fillRect(cx - 22, cy - 22, 44, 44);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx - 22, cy - 22, 44, 44);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(cx - 6, cy - 6, 12, 12);
         } else if (p.kind === 'chorus') {
           ctx.fillStyle = 'rgba(147, 51, 234, 0.35)';
           ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -4105,6 +4325,39 @@ export class GameEngine {
     }
     ctx.globalAlpha = 1;
 
+    ctx.restore();
+
+    // Gentle, calming seasonal ambient particles (petals / fireflies / autumn leaves / snow — low alpha, zero dizziness)
+    const curSeasonNow = this.getSeasonAt(this.playerX, this.playerY);
+    ctx.save();
+    for (let i = 0; i < 24; i++) {
+      const seedA = (i * 197 + 31) % 1000;
+      const seedB = (i * 353 + 73) % 1000;
+      const speedY = curSeasonNow === 'summer' ? 12 : curSeasonNow === 'winter' ? 26 : 22;
+      const driftX = curSeasonNow === 'summer' ? Math.sin(nowSec * 0.9 + i) * 18 : nowSec * 14;
+      const px = ((seedA / 1000) * w + driftX + w * 4) % w;
+      const py =
+        curSeasonNow === 'summer'
+          ? ((seedB / 1000) * h - nowSec * speedY + h * 4) % h
+          : ((seedB / 1000) * h + nowSec * speedY) % h;
+      if (curSeasonNow === 'spring') {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 168, 212, 0.42)' : 'rgba(255, 241, 242, 0.42)';
+        ctx.fillRect(px, py, 5, 3);
+      } else if (curSeasonNow === 'summer') {
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (curSeasonNow === 'autumn') {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(249, 115, 22, 0.42)' : 'rgba(234, 179, 8, 0.38)';
+        ctx.fillRect(px, py, 6, 4);
+      } else {
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.48)';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2 + (i % 2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
 
     if (this.freezeTimer > 0) {

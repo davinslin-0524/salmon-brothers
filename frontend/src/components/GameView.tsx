@@ -18,6 +18,7 @@ import {
   SerializableMidRunState,
 } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
+import { WeaponCodex } from './WeaponCodex';
 
 interface Props {
   profile: PlayerProfile;
@@ -48,6 +49,7 @@ export const GameView: React.FC<Props> = ({
   const [selectedWeaponIdx, setSelectedWeaponIdx] = useState<number | null>(null);
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
+  const [showCodex, setShowCodex] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -430,7 +432,7 @@ export const GameView: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* Mini Controls (Speed, BGM toggle, SFX toggle, Pause) */}
+              {/* Mini Controls (Speed, Codex, BGM toggle, SFX toggle, Pause) */}
               <div style={{ display: 'flex', gap: 3 }}>
                 <button
                   className="mc-btn"
@@ -439,6 +441,17 @@ export const GameView: React.FC<Props> = ({
                   title="切換倍速"
                 >
                   {hud.speedMult}x
+                </button>
+                <button
+                  className="mc-btn mc-btn-cyan"
+                  style={{ padding: '3px 6px', fontSize: 10 }}
+                  onClick={() => {
+                    engineRef.current?.setPaused(true);
+                    setShowCodex(true);
+                  }}
+                  title="查看武器配對圖鑑"
+                >
+                  📖
                 </button>
                 <button
                   className="mc-btn"
@@ -492,7 +505,7 @@ export const GameView: React.FC<Props> = ({
           )}
 
           {/* Compact 1/2-Size Level Up / Boss Weapon Chest Modal (Clear & Easy to Tap) */}
-          {hud.levelUpChoices && !hud.gameOver && (
+          {hud.levelUpChoices && !hud.gameOver && !showCodex && (
             <div
               style={{
                 position: 'absolute',
@@ -534,7 +547,7 @@ export const GameView: React.FC<Props> = ({
                   )}
                 </div>
                 <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4, marginBottom: 10 }}>
-                  僅限同組兩兩專屬融合（不可跨組），同武器可融合升級。
+                  基礎武器滿 Lv.5 才能與同組搭檔融合超武（超武上限 Lv.10）。
                 </div>
 
                 <div
@@ -641,7 +654,7 @@ export const GameView: React.FC<Props> = ({
                                     fontWeight: 800,
                                   }}
                                 >
-                                  ⚡ 可與現有武器同組融合
+                                  ⚡ 可與現有武器融合升級
                                 </div>
                               )}
                             </div>
@@ -655,8 +668,57 @@ export const GameView: React.FC<Props> = ({
             </div>
           )}
 
+          {/* In-Game Weapon Codex Modal */}
+          {showCodex && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(0,0,0,0.78)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 16,
+                zIndex: 35,
+              }}
+            >
+              <div
+                className="mc-panel"
+                style={{
+                  maxWidth: 920,
+                  width: '100%',
+                  maxHeight: '86dvh',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: 16,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ fontSize: 15, fontWeight: 900, color: '#fde047' }}>📖 戰鬥中武器配對圖鑑</span>
+                  <button
+                    className="mc-btn mc-btn-gold"
+                    style={{ padding: '5px 14px', fontSize: 13 }}
+                    onClick={() => {
+                      setShowCodex(false);
+                      engineRef.current?.setPaused(false);
+                    }}
+                  >
+                    ✕ 關閉並繼續戰鬥
+                  </button>
+                </div>
+                <div style={{ overflowY: 'auto', flex: 1, paddingRight: 4 }}>
+                  <WeaponCodex
+                    discovered={Array.from(
+                      new Set([...profile.discovered_weapons, ...hud.discoveredWeapons])
+                    )}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Pause & Mid-Run Save Modal */}
-          {hud.paused && !hud.gameOver && !hud.levelUpChoices && (
+          {hud.paused && !hud.gameOver && !hud.levelUpChoices && !showCodex && (
             <div
               style={{
                 position: 'absolute',
@@ -693,6 +755,12 @@ export const GameView: React.FC<Props> = ({
                       {sfxMuted ? '🔇 音效：關' : '🔊 音效：開'}
                     </button>
                   </div>
+                  <button
+                    className="mc-btn mc-btn-cyan"
+                    onClick={() => setShowCodex(true)}
+                  >
+                    📖 查看武器配對圖鑑
+                  </button>
                   <button
                     className="mc-btn mc-btn-green"
                     onClick={() => engineRef.current?.setPaused(false)}

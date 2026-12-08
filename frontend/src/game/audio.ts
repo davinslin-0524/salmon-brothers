@@ -278,33 +278,82 @@ class SoundEngine {
     notes.forEach((n, i) => this.playTone(n, 0.22, 'sawtooth', 0.085, n * 0.9, i * 0.18));
   }
 
-  // === Rich 64-Step 4-Voice Seasonal BGM (A/A'/B/C Phrasing + Chords + Bass + Soft Rhythm) ===
+  // === Rich 64-Step 4-Voice Seasonal BGM + Dedicated Epic Boss Battle BGM ===
+  private isBossBgm = false;
+
   setSeasonBgm(season: Season) {
-    if (this.currentSeason === season && this.bgmTimer !== null) return;
     this.currentSeason = season;
+    if (this.isBossBgm) return; // Boss theme takes priority while a Boss is alive!
     if (this.bgmMuted) {
       this.stopBgm(false);
       return;
     }
-    this.startSeasonLoop(season);
+    this.startBgmTrack(season);
   }
 
-  private startSeasonLoop(season: Season) {
+  setBossBgm(active: boolean) {
+    if (this.isBossBgm === active) return;
+    this.isBossBgm = active;
+    if (this.bgmMuted) {
+      this.stopBgm(false);
+      return;
+    }
+    if (active) {
+      this.startBgmTrack('boss');
+    } else if (this.currentSeason) {
+      this.startBgmTrack(this.currentSeason);
+    } else {
+      this.stopBgm(false);
+    }
+  }
+
+  private startBgmTrack(track: Season | 'boss') {
     this.stopBgm(false);
     if (this.bgmMuted) return;
 
-    type SeasonSong = {
+    type BgmSong = {
       tempoMs: number;
       lead: number[]; // 64 steps (0 = breath/rest)
       chords: [number, number, number][]; // 8 chords, 1 per 8 steps
       bass: number[]; // 8 bass roots, 1 per 8 steps
       leadWave: OscillatorType;
       shimmerOctave?: boolean;
-      percMode: 'light' | 'energetic' | 'none';
+      percMode: 'light' | 'energetic' | 'boss' | 'none';
       vol: number;
     };
 
-    const songs: Record<Season, SeasonSong> = {
+    const songs: Record<Season | 'boss', BgmSong> = {
+      // 🔥 BOSS BATTLE: 史詩熱血 Boss 戰專屬配樂 (D Minor: Dm - Bb - C - A7 - Dm - Gm - A7 - Dm)
+      boss: {
+        tempoMs: 132,
+        leadWave: 'sawtooth',
+        shimmerOctave: true,
+        percMode: 'boss',
+        vol: 0.026,
+        chords: [
+          [293.7, 349.2, 440.0], // Dm
+          [233.1, 293.7, 349.2], // Bb
+          [261.6, 329.6, 392.0], // C
+          [220.0, 277.2, 329.6], // A
+          [293.7, 349.2, 440.0], // Dm
+          [196.0, 233.1, 293.7], // Gm
+          [220.0, 277.2, 329.6], // A
+          [293.7, 349.2, 440.0], // Dm
+        ],
+        bass: [146.8, 116.5, 130.8, 110.0, 146.8, 98.0, 110.0, 146.8],
+        lead: [
+          // Section A: urgent dramatic theme
+          587, 0, 587, 659, 698, 659, 587, 440,
+          466, 0, 587, 698, 659, 587, 523, 0,
+          523, 0, 659, 784, 698, 659, 587, 523,
+          554, 0, 440, 554, 659, 0, 440, 0,
+          // Section B: intense heroic climax
+          880, 0, 880, 932, 880, 784, 698, 659,
+          784, 0, 698, 587, 698, 784, 880, 0,
+          880, 784, 698, 659, 554, 659, 784, 880,
+          587, 0, 698, 880, 1175, 0, 880, 0,
+        ],
+      },
       // 🌸 Spring: 輕快田園冒險 (C Major: C - G - Am - Em - F - C - Dm - G)
       spring: {
         tempoMs: 185,
@@ -323,12 +372,10 @@ class SoundEngine {
         ],
         bass: [130.8, 196.0, 220.0, 164.8, 174.6, 130.8, 146.8, 196.0],
         lead: [
-          // Section A: bright meadow theme
           523, 659, 784, 0, 880, 784, 659, 523,
           587, 784, 659, 0, 587, 494, 392, 0,
           440, 523, 659, 0, 784, 659, 523, 440,
           494, 659, 784, 0, 659, 0, 587, 0,
-          // Section B: soaring joyful refrain
           698, 880, 1046, 0, 880, 784, 698, 659,
           523, 659, 784, 1046, 880, 0, 784, 0,
           587, 698, 880, 0, 784, 698, 659, 587,
@@ -354,12 +401,10 @@ class SoundEngine {
         ],
         bass: [164.8, 130.8, 196.0, 146.8, 164.8, 130.8, 220.0, 123.5],
         lead: [
-          // Section A: energetic hero march
           659, 0, 784, 659, 587, 659, 784, 988,
           784, 0, 659, 523, 587, 659, 784, 0,
           784, 880, 988, 0, 880, 784, 659, 587,
           587, 740, 880, 0, 740, 0, 659, 0,
-          // Section B: syncopated adventure chorus
           988, 0, 880, 784, 659, 784, 988, 1175,
           1046, 0, 988, 784, 659, 0, 784, 0,
           880, 784, 659, 523, 659, 784, 880, 0,
@@ -384,12 +429,10 @@ class SoundEngine {
         ],
         bass: [110.0, 174.6, 130.8, 196.0, 146.8, 110.0, 164.8, 110.0],
         lead: [
-          // Section A: nostalgic maple breeze
           659, 0, 587, 523, 440, 0, 523, 0,
           523, 659, 698, 0, 659, 587, 523, 0,
           523, 0, 659, 784, 659, 0, 523, 0,
           587, 0, 494, 440, 392, 0, 0, 0,
-          // Section B: gentle emotional lift
           698, 0, 880, 784, 698, 659, 587, 0,
           659, 0, 523, 440, 523, 0, 659, 0,
           587, 659, 587, 494, 415, 0, 494, 587,
@@ -415,12 +458,10 @@ class SoundEngine {
         ],
         bass: [130.8, 164.8, 174.6, 196.0, 220.0, 174.6, 146.8, 196.0],
         lead: [
-          // Section A: crystalline snowfall bells
           784, 0, 659, 784, 1046, 0, 784, 0,
           988, 0, 784, 659, 784, 0, 0, 0,
           880, 0, 784, 698, 659, 0, 523, 0,
           587, 659, 784, 0, 587, 0, 0, 0,
-          // Section B: sparkling aurora music box
           1046, 0, 988, 880, 784, 0, 659, 0,
           698, 880, 1046, 0, 880, 0, 698, 0,
           587, 698, 880, 988, 1046, 0, 880, 0,
@@ -429,7 +470,7 @@ class SoundEngine {
       },
     };
 
-    const song = songs[season];
+    const song = songs[track];
     this.bgmStep = 0;
     const stepSec = song.tempoMs / 1000;
 
@@ -446,25 +487,40 @@ class SoundEngine {
       if (leadNote > 0) {
         this.playTone(leadNote, stepSec * 1.35, song.leadWave, song.vol, undefined, 0, true);
         if (song.shimmerOctave && step % 2 === 0) {
-          this.playTone(leadNote * 2, stepSec * 0.9, 'sine', song.vol * 0.24, undefined, 0, true);
+          this.playTone(leadNote * 2, stepSec * 0.9, 'sine', song.vol * 0.22, undefined, 0, true);
         }
       }
 
-      // 2. Flowing chord arpeggio accompaniment (adds harmonic richness!)
+      // 2. Flowing chord arpeggio accompaniment
       const arpNote = chord[beatInBar % 3];
-      if (beatInBar % 2 === 0) {
-        this.playTone(arpNote, stepSec * 1.6, 'sine', song.vol * 0.36, undefined, 0, true);
+      if (beatInBar % 2 === 0 || song.percMode === 'boss') {
+        this.playTone(arpNote, stepSec * 1.4, 'sine', song.vol * 0.34, undefined, 0, true);
       }
 
-      // 3. Warm bass groove on downbeats & syncopation
-      if (beatInBar === 0) {
+      // 3. Bass groove (driving double-time in Boss mode!)
+      if (song.percMode === 'boss') {
+        if (beatInBar % 2 === 0) {
+          this.playTone(
+            beatInBar === 6 ? bassRoot * 1.5 : bassRoot,
+            stepSec * 1.6,
+            'triangle',
+            song.vol * 0.95,
+            undefined,
+            0,
+            true
+          );
+        }
+      } else if (beatInBar === 0) {
         this.playTone(bassRoot, stepSec * 3.2, 'triangle', song.vol * 0.72, undefined, 0, true);
       } else if (beatInBar === 4) {
         this.playTone(bassRoot * 1.5, stepSec * 2.0, 'triangle', song.vol * 0.45, undefined, 0, true);
       }
 
-      // 4. Gentle season-matched rhythm
-      if (song.percMode === 'energetic') {
+      // 4. Rhythm
+      if (song.percMode === 'boss') {
+        if (beatInBar === 0 || beatInBar === 3 || beatInBar === 4) this.playBgmPerc('kick', 0.036);
+        if (beatInBar % 2 === 1) this.playBgmPerc('hat', 0.022);
+      } else if (song.percMode === 'energetic') {
         if (beatInBar === 0 || beatInBar === 4) this.playBgmPerc('kick', 0.028);
         if (beatInBar % 2 === 1) this.playBgmPerc('hat', 0.018);
       } else if (song.percMode === 'light') {
@@ -483,6 +539,7 @@ class SoundEngine {
     }
     if (clearSeason) {
       this.currentSeason = null;
+      this.isBossBgm = false;
     }
   }
 
@@ -495,8 +552,10 @@ class SoundEngine {
     }
     if (this.bgmMuted) {
       this.stopBgm(false);
+    } else if (this.isBossBgm) {
+      this.startBgmTrack('boss');
     } else if (this.currentSeason) {
-      this.startSeasonLoop(this.currentSeason);
+      this.startBgmTrack(this.currentSeason);
     }
     return this.bgmMuted;
   }
