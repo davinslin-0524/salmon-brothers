@@ -925,7 +925,7 @@ export function drawWeaponIcon(
   ctx.restore();
 }
 
-// Detailed realistic in-world projectile renderer (no more plain squares!)
+// Detailed realistic in-world projectile renderer (varied, smooth, eye-friendly — zero harsh flashing!)
 export function drawRealisticProjectile(
   ctx: CanvasRenderingContext2D,
   p: {
@@ -950,79 +950,176 @@ export function drawRealisticProjectile(
   }
 ) {
   ctx.save();
-  const alpha = Math.max(0.15, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+  const lifeRatio = Math.max(0.12, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
 
   if ((p.kind === 'laser' || p.kind === 'lightning') && p.endX !== undefined && p.endY !== undefined) {
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = p.radius;
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
+    ctx.lineJoin = 'round';
     if (p.kind === 'lightning') {
+      // Deterministic gentle zigzag (no per-frame random strobe!) + soft impact ripple
+      const seed = Math.abs(Math.sin(p.endX * 0.13 + p.endY * 0.07));
+      const off1 = (seed - 0.5) * 34;
+      const off2 = (0.5 - seed) * 28;
       const midY = (p.y + p.endY) / 2;
-      ctx.lineTo(p.x + (Math.random() - 0.5) * 36, midY - 40);
-      ctx.lineTo(p.x + (Math.random() - 0.5) * 36, midY + 40);
+
+      // Soft outer glow
+      ctx.globalAlpha = lifeRatio * 0.35;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.radius * 2.1;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + off1, midY - 36);
+      ctx.lineTo(p.x + off2, midY + 36);
+      ctx.lineTo(p.endX, p.endY);
+      ctx.stroke();
+
+      // Main bolt
+      ctx.globalAlpha = lifeRatio * 0.9;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = Math.max(3, p.radius * 0.85);
+      ctx.stroke();
+
+      // Gentle bright core
+      ctx.globalAlpha = lifeRatio * 0.85;
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = Math.max(1.8, p.radius * 0.32);
+      ctx.stroke();
+
+      // Soft concentric ripple at strike point
+      const ripR = (1 - lifeRatio) * 36 + 10;
+      ctx.globalAlpha = lifeRatio * 0.5;
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.endX, p.endY, ripR, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Smooth 3-layer aurora laser beam (soft outer halo + main color + gentle core)
+      ctx.globalAlpha = lifeRatio * 0.28;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.radius * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.endX, p.endY);
+      ctx.stroke();
+
+      ctx.globalAlpha = lifeRatio * 0.82;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.radius;
+      ctx.stroke();
+
+      ctx.globalAlpha = lifeRatio * 0.88;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = Math.max(2, p.radius * 0.32);
+      ctx.stroke();
     }
-    ctx.lineTo(p.endX, p.endY);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(2.5, p.radius * 0.35);
-    ctx.stroke();
     ctx.restore();
     return;
   }
 
   if (p.kind === 'whip' && p.width && p.height) {
-    // Realistic curved crescent sword energy wave!
-    ctx.globalAlpha = alpha;
+    // Graceful gradient crescent sword wave with dual inner edge & trailing wisps
+    ctx.globalAlpha = lifeRatio * 0.92;
     ctx.translate(p.x, p.y);
     const dir = p.vx >= 0 ? 1 : -1;
     ctx.scale(dir, 1);
     const hw = p.width / 2;
     const hh = p.height / 2;
-    ctx.fillStyle = p.color;
+
+    const grad = ctx.createLinearGradient(-hw, 0, hw, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.55, p.color);
+    grad.addColorStop(1, p.accentColor);
+    ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(-hw, 0);
-    ctx.quadraticCurveTo(0, -hh * 1.35, hw, 0);
+    ctx.quadraticCurveTo(0, -hh * 1.45, hw, 0);
     ctx.quadraticCurveTo(0, hh * 0.55, -hw, 0);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = p.accentColor;
-    ctx.lineWidth = 3;
+
+    // Crisp leading blade highlight
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = lifeRatio * 0.78;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-hw * 0.85, -hh * 0.1);
-    ctx.quadraticCurveTo(0, -hh * 1.15, hw * 0.92, 0);
+    ctx.moveTo(-hw * 0.65, -hh * 0.25);
+    ctx.quadraticCurveTo(hw * 0.1, -hh * 1.18, hw * 0.96, 0);
+    ctx.stroke();
+
+    // Subtle secondary arc
+    ctx.strokeStyle = p.accentColor;
+    ctx.globalAlpha = lifeRatio * 0.5;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.8, hh * 0.1);
+    ctx.quadraticCurveTo(0, -hh * 0.6, hw * 0.72, 0);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
   if (p.kind === 'slash') {
-    ctx.globalAlpha = alpha;
+    // Elegant 4-point star-nova ring slash (soft fade, never glaring)
+    ctx.translate(p.x, p.y);
+    ctx.globalAlpha = lifeRatio * 0.28;
     ctx.strokeStyle = p.color;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.globalAlpha = lifeRatio * 0.85;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius * 0.94, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 graceful starlight cross arcs
     ctx.strokeStyle = p.accentColor;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius * 0.88, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i + (1 - lifeRatio) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * p.radius * 0.35, Math.sin(a) * p.radius * 0.35);
+      ctx.lineTo(Math.cos(a) * p.radius * 1.05, Math.sin(a) * p.radius * 1.05);
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }
 
   if (p.kind === 'anvil' || p.kind === 'meteor') {
     if (p.targetX !== undefined && p.targetY !== undefined) {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+      const er = p.explodeRadius ?? 60;
+      const g = ctx.createRadialGradient(p.targetX, p.targetY, er * 0.15, p.targetX, p.targetY, er);
+      g.addColorStop(0, 'rgba(251, 146, 60, 0.06)');
+      g.addColorStop(0.8, 'rgba(251, 146, 60, 0.18)');
+      g.addColorStop(1, 'rgba(248, 113, 113, 0.32)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(p.targetX, p.targetY, p.explodeRadius ?? 60, 0, Math.PI * 2);
+      ctx.arc(p.targetX, p.targetY, er, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(254, 215, 170, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.translate(p.x, p.y);
     const r = p.radius;
     if (p.kind === 'anvil') {
+      // Soft vertical wind streaks behind falling anvil
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.7);
+      ctx.lineTo(-r * 0.55, -r * 2.2);
+      ctx.moveTo(r * 0.55, -r * 0.7);
+      ctx.lineTo(r * 0.55, -r * 2.0);
+      ctx.stroke();
+
       ctx.fillStyle = p.color;
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 2;
@@ -1038,15 +1135,33 @@ export function drawRealisticProjectile(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = p.accentColor;
+      ctx.fillRect(-r * 0.72, -r * 0.45, r * 1.35, r * 0.14);
     } else {
-      // Jagged flaming meteor rock!
+      // Warm glowing meteor comet with smooth flame tail
+      const tailAng = Math.atan2(-p.vy, -p.vx);
+      ctx.save();
+      ctx.rotate(tailAng);
+      const tGrad = ctx.createLinearGradient(0, 0, r * 3.8, 0);
+      tGrad.addColorStop(0, p.accentColor);
+      tGrad.addColorStop(0.5, p.color);
+      tGrad.addColorStop(1, 'rgba(255, 100, 0, 0)');
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.95);
+      ctx.lineTo(r * 3.8, 0);
+      ctx.lineTo(0, r * 0.95);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = p.accentColor;
       ctx.beginPath();
-      ctx.arc(-r * 0.2, -r * 0.2, r * 0.65, 0, Math.PI * 2);
+      ctx.arc(-r * 0.18, -r * 0.18, r * 0.62, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1060,41 +1175,90 @@ export function drawRealisticProjectile(
 
   if (p.kind === 'arrow') {
     ctx.rotate(velAng);
-    // Sleek arrow shaft + fletching + sharp arrowhead
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = 3;
+    const isTrident = r >= 8.5;
+    if (isTrident) {
+      // Ocean Trident with flowing water wake arcs!
+      ctx.globalAlpha = 0.42;
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.8, -r * 0.65);
+      ctx.quadraticCurveTo(-r * 1.2, 0, -r * 2.8, r * 0.65);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 2.1, 0);
+      ctx.lineTo(r * 1.5, 0);
+      ctx.stroke();
+      // 3 prongs
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.6, -r * 0.72);
+      ctx.lineTo(r * 1.75, -r * 0.45);
+      ctx.moveTo(r * 0.6, r * 0.72);
+      ctx.lineTo(r * 1.75, r * 0.45);
+      ctx.moveTo(r * 0.9, 0);
+      ctx.lineTo(r * 2.15, 0);
+      ctx.stroke();
+    } else {
+      // Sleek frost / emerald arrow with soft ribbon trail
+      const trail = ctx.createLinearGradient(-r * 3.6, 0, r, 0);
+      trail.addColorStop(0, 'rgba(255,255,255,0)');
+      trail.addColorStop(1, p.color);
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 3.4, 0);
+      ctx.lineTo(r * 1.2, 0);
+      ctx.stroke();
+
+      // Fletching feathers
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.9, -r * 0.6);
+      ctx.lineTo(-r * 1.15, 0);
+      ctx.lineTo(-r * 1.9, r * 0.6);
+      ctx.stroke();
+      // Pointed crystalline tip
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(r * 2.0, 0);
+      ctx.lineTo(r * 0.75, -r * 0.58);
+      ctx.lineTo(r * 0.75, r * 0.58);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (p.kind === 'fireball') {
+    // Blazing comet orb with warm smooth flame tail
+    ctx.rotate(velAng);
+    const tail = ctx.createLinearGradient(-r * 3.4, 0, 0, 0);
+    tail.addColorStop(0, 'rgba(255, 93, 34, 0)');
+    tail.addColorStop(0.6, p.color);
+    tail.addColorStop(1, p.accentColor);
+    ctx.fillStyle = tail;
     ctx.beginPath();
-    ctx.moveTo(-r * 2.1, 0);
-    ctx.lineTo(r * 1.3, 0);
-    ctx.stroke();
-    // Fletching feathers
-    ctx.strokeStyle = p.accentColor;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-r * 2.0, -r * 0.55);
-    ctx.lineTo(-r * 1.3, 0);
-    ctx.lineTo(-r * 2.0, r * 0.55);
-    ctx.stroke();
-    // Pointed tip
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(r * 1.9, 0);
-    ctx.lineTo(r * 0.8, -r * 0.6);
-    ctx.lineTo(r * 0.8, r * 0.6);
+    ctx.moveTo(0, -r * 0.95);
+    ctx.lineTo(-r * 3.4, 0);
+    ctx.lineTo(0, r * 0.95);
     ctx.closePath();
     ctx.fill();
-  } else if (p.kind === 'fireball') {
-    // Blazing comet orb with corona
-    const grad = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 1.35);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.45, p.accentColor);
+
+    const grad = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 1.3);
+    grad.addColorStop(0, '#fffbeb');
+    grad.addColorStop(0.5, p.accentColor);
     grad.addColorStop(1, p.color);
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.3, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.kind === 'tnt') {
-    ctx.rotate((Date.now() / 110) % (Math.PI * 2));
+    // Gentle smooth spin (comfortable speed, no eye strain)
+    ctx.rotate((Date.now() / 220) % (Math.PI * 2));
     ctx.fillStyle = p.color;
     ctx.strokeStyle = '#450a0a';
     ctx.lineWidth = 2;
@@ -1104,57 +1268,112 @@ export function drawRealisticProjectile(
     ctx.fillRect(-r, -r * 0.28, r * 2, r * 0.56);
     ctx.fillStyle = '#111827';
     ctx.fillRect(-r * 0.55, -r * 0.1, r * 1.1, r * 0.2);
+    // Warm steady fuse spark
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.arc(r * 0.4, -r * 1.15, r * 0.36, 0, Math.PI * 2);
+    ctx.arc(r * 0.35, -r * 1.15, r * 0.38, 0, Math.PI * 2);
     ctx.fill();
-  } else if (p.kind === 'scythe' || p.kind === 'boomerang') {
-    ctx.rotate(p.angle ?? (Date.now() / 65) % (Math.PI * 2));
+  } else if (p.kind === 'scythe') {
+    // Smooth spinning twin-crescent reaper scythe with soft motion ring
+    const ang = p.angle ?? (Date.now() / 130) % (Math.PI * 2);
+    ctx.globalAlpha = 0.26;
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.rotate(ang);
     ctx.fillStyle = p.color;
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.15, -Math.PI * 0.75, Math.PI * 0.35);
-    ctx.quadraticCurveTo(0, 0, Math.cos(-Math.PI * 0.75) * r * 1.15, Math.sin(-Math.PI * 0.75) * r * 1.15);
+    ctx.arc(0, 0, r * 1.2, -Math.PI * 0.78, Math.PI * 0.38);
+    ctx.quadraticCurveTo(0, 0, Math.cos(-Math.PI * 0.78) * r * 1.2, Math.sin(-Math.PI * 0.78) * r * 1.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.strokeStyle = p.accentColor;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.0, -Math.PI * 0.65, Math.PI * 0.28);
+    ctx.arc(0, 0, r * 1.04, -Math.PI * 0.68, Math.PI * 0.3);
     ctx.stroke();
+  } else if (p.kind === 'boomerang') {
+    // Ender 4-wing star glaive with soft violet aura ring
+    const ang = p.angle ?? (Date.now() / 120) % (Math.PI * 2);
+    ctx.globalAlpha = 0.28;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.22, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.rotate(ang);
+    ctx.fillStyle = p.color;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.26);
+      ctx.quadraticCurveTo(r * 0.75, -r * 0.45, r * 1.28, 0);
+      ctx.quadraticCurveTo(r * 0.75, r * 0.25, 0, r * 0.26);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = p.accentColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
   } else if (p.kind === 'missile') {
     ctx.rotate(velAng);
-    // Finned homing crystal missile!
+    // Crystalline homing shard with smooth pastel ribbon wake
+    const wake = ctx.createLinearGradient(-r * 3.0, 0, 0, 0);
+    wake.addColorStop(0, 'rgba(217, 70, 239, 0)');
+    wake.addColorStop(1, p.accentColor);
+    ctx.strokeStyle = wake;
+    ctx.lineWidth = r * 0.75;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 2.8, 0);
+    ctx.lineTo(-r * 0.4, 0);
+    ctx.stroke();
+
     ctx.fillStyle = p.color;
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(r * 1.5, 0);
-    ctx.lineTo(0, -r * 0.75);
-    ctx.lineTo(-r * 1.25, -r * 0.45);
-    ctx.lineTo(-r * 0.85, 0);
-    ctx.lineTo(-r * 1.25, r * 0.45);
-    ctx.lineTo(0, r * 0.75);
+    ctx.moveTo(r * 1.55, 0);
+    ctx.lineTo(0, -r * 0.76);
+    ctx.lineTo(-r * 1.2, -r * 0.42);
+    ctx.lineTo(-r * 0.8, 0);
+    ctx.lineTo(-r * 1.2, r * 0.42);
+    ctx.lineTo(0, r * 0.76);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = p.accentColor;
     ctx.beginPath();
-    ctx.arc(r * 0.2, 0, r * 0.35, 0, Math.PI * 2);
+    ctx.arc(r * 0.22, 0, r * 0.34, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.kind === 'slime_ball') {
-    ctx.fillStyle = p.color;
+    // Bouncy translucent jelly orb with directional squash & inner bubble highlight
+    ctx.rotate(velAng);
+    ctx.scale(1.14, 0.9);
+    const grad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.15, 0, 0, r * 1.15);
+    grad.addColorStop(0, p.accentColor);
+    grad.addColorStop(0.65, p.color);
+    grad.addColorStop(1, '#15803d');
+    ctx.fillStyle = grad;
     ctx.strokeStyle = '#14532d';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, r * 1.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = p.accentColor;
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.beginPath();
-    ctx.arc(-r * 0.3, -r * 0.3, r * 0.35, 0, Math.PI * 2);
+    ctx.arc(-r * 0.32, -r * 0.32, r * 0.28, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.fillStyle = p.color;

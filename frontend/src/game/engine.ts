@@ -3352,34 +3352,69 @@ export class GameEngine {
       }
     }
 
-    // 2. Ground Burning / Frost / Poison Zones
+    // 2. Ground Burning / Frost / Poison Zones (Soft radial gradient + gentle rising bubbles/embers)
+    const nowSec = Date.now() / 1000;
     for (const z of this.groundZones) {
       ctx.save();
-      ctx.globalAlpha = Math.min(0.45, (z.life / z.maxLife) * 0.55);
-      ctx.fillStyle = z.color;
+      const fade = Math.min(1, z.life / Math.max(0.2, z.maxLife * 0.35));
+      const g = ctx.createRadialGradient(z.x, z.y, z.radius * 0.12, z.x, z.y, z.radius);
+      g.addColorStop(0, z.color);
+      g.addColorStop(0.75, z.color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.28 * fade;
+      ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2;
+
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.strokeStyle = z.slow ? '#bef264' : '#fde68a';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.arc(z.x, z.y, z.radius * 0.94, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 3 gentle floating bubbles/embers inside zone (slow, calming motion)
+      ctx.fillStyle = z.slow ? '#d9f99d' : '#fef08a';
+      ctx.globalAlpha = 0.48 * fade;
+      for (let b = 0; b < 3; b++) {
+        const ang = nowSec * 0.9 + b * 2.1 + z.x * 0.01;
+        const br = z.radius * (0.28 + (b % 3) * 0.2);
+        const bx = z.x + Math.cos(ang) * br;
+        const by = z.y + Math.sin(ang) * br - ((nowSec * 14 + b * 9) % 14);
+        ctx.beginPath();
+        ctx.arc(bx, by, z.slow ? 3.5 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // 3. Garlic-style Gravity Aura
+    // 3. Garlic-style Gravity Aura (Slow, calming breathing gradient)
     const aura = this.getGarlicAuraSpec();
     if (aura) {
       ctx.save();
-      const pulse = 0.16 + Math.sin(Date.now() / 160) * 0.05;
-      ctx.fillStyle = aura.color;
+      const pulse = 0.12 + Math.sin(nowSec * 2.4) * 0.03;
+      const g = ctx.createRadialGradient(
+        this.playerX,
+        this.playerY,
+        aura.radius * 0.25,
+        this.playerX,
+        this.playerY,
+        aura.radius
+      );
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, aura.color);
+      ctx.fillStyle = g;
       ctx.globalAlpha = pulse;
       ctx.beginPath();
       ctx.arc(this.playerX, this.playerY, aura.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = 0.36;
       ctx.strokeStyle = aura.color;
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([10, 8]);
       ctx.stroke();
       ctx.restore();
     }
@@ -3391,12 +3426,12 @@ export class GameEngine {
       }
     }
 
-    // 5. Shockwaves
+    // 5. Shockwaves (Soft smooth fade)
     for (const s of this.shockwaves) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, s.life / s.maxLife) * 0.65;
+      ctx.globalAlpha = Math.max(0, s.life / s.maxLife) * 0.45;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -3404,10 +3439,9 @@ export class GameEngine {
     }
 
     // 6. Pickups
-    const nowSec = Date.now() / 1000;
     for (const p of this.pickups) {
       if (Math.abs(p.x - this.playerX) > w * 0.65 || Math.abs(p.y - this.playerY) > h * 0.65) continue;
-      const bob = Math.sin(nowSec * 5 + p.bobOffset) * 3;
+      const bob = Math.sin(nowSec * 4 + p.bobOffset) * 2.5;
       if (p.kind === 'xp') {
         ctx.fillStyle = '#065f46';
         ctx.fillRect(p.x - 5, p.y - 5 + bob, 10, 10);
@@ -3420,9 +3454,9 @@ export class GameEngine {
         ctx.fillRect(p.x - 4, p.y - 4 + bob, 8, 8);
       } else if (p.kind === 'weapon_chest') {
         // Glowing Vampire Survivors Golden Weapon Chest!
-        const pulse = 20 + Math.sin(nowSec * 8) * 4;
+        const pulse = 20 + Math.sin(nowSec * 4.5) * 3;
         ctx.save();
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
         ctx.beginPath();
         ctx.arc(p.x, p.y + bob, pulse, 0, Math.PI * 2);
         ctx.fill();
@@ -3470,16 +3504,42 @@ export class GameEngine {
       }
     }
 
-    // 8. Realistic Orbiting Weapons (using detailed weapon silhouettes!)
+    // 8. Realistic Orbiting Weapons (with subtle orbit path & smooth trailing arc)
     const orbitals = this.getOrbitalSpecs();
     for (let sIdx = 0; sIdx < orbitals.length; sIdx++) {
       const spec = orbitals[sIdx];
       const dir = sIdx % 2 === 0 ? 1 : -1.2;
+      ctx.save();
+      ctx.globalAlpha = 0.16;
+      ctx.strokeStyle = spec.color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.arc(this.playerX, this.playerY, spec.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
       for (let i = 0; i < spec.count; i++) {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
         const sz = spec.isSuper ? 30 : 25;
+
+        // Soft trailing arc behind orbiting weapon
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = spec.color;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        const trailLen = 0.35;
+        if (dir > 0) {
+          ctx.arc(this.playerX, this.playerY, spec.radius, ang - trailLen, ang);
+        } else {
+          ctx.arc(this.playerX, this.playerY, spec.radius, ang, ang + trailLen);
+        }
+        ctx.stroke();
+        ctx.restore();
+
         ctx.save();
         ctx.translate(ox, oy);
         ctx.rotate(ang + Math.PI / 2);
@@ -3488,7 +3548,7 @@ export class GameEngine {
       }
     }
 
-    // 9. AI Partner & Main Player
+    // 9. AI Partner & Main Player (smooth gentle translucency on hurt, zero harsh strobe!)
     drawCharacterSprite(
       ctx,
       this.partnerId,
@@ -3500,23 +3560,25 @@ export class GameEngine {
       { isPartner: true }
     );
 
-    const blinkHide = this.hurtIFrames > 0 && Math.floor(this.hurtIFrames * 16) % 2 === 0;
-    if (!blinkHide) {
-      drawCharacterSprite(
-        ctx,
-        this.characterId,
-        this.playerX,
-        this.playerY,
-        38,
-        this.playerFacingRight,
-        this.playerWalkPhase,
-        {
-          hurtFlash: this.hurtIFrames > 0.65,
-          invincible: this.invincibleTimer > 0,
-          crying: this.cryingAnimTimer > 0,
-        }
-      );
+    ctx.save();
+    if (this.hurtIFrames > 0) {
+      ctx.globalAlpha = 0.65;
     }
+    drawCharacterSprite(
+      ctx,
+      this.characterId,
+      this.playerX,
+      this.playerY,
+      38,
+      this.playerFacingRight,
+      this.playerWalkPhase,
+      {
+        hurtFlash: this.hurtIFrames > 0.65,
+        invincible: this.invincibleTimer > 0,
+        crying: this.cryingAnimTimer > 0,
+      }
+    );
+    ctx.restore();
 
     // 10. Realistic Player Projectiles!
     for (const p of this.projectiles) {

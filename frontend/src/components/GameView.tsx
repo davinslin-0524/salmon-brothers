@@ -484,32 +484,59 @@ export const GameView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* 3-Choose-1 Level Up / Boss Weapon Chest Modal */}
+          {/* Compact 1/2-Size Level Up / Boss Weapon Chest Modal (Clear & Easy to Tap) */}
           {hud.levelUpChoices && !hud.gameOver && (
             <div
               style={{
                 position: 'absolute',
                 inset: 0,
-                background: 'rgba(0,0,0,0.72)',
+                background: 'rgba(0,0,0,0.48)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: 20,
+                padding: 12,
                 zIndex: 20,
               }}
             >
-              <div className="mc-panel" style={{ maxWidth: 920, width: '100%', padding: 22 }}>
-                <h2 style={{ margin: 0, textAlign: 'center', color: '#facc15', fontSize: 22 }}>
-                  {hud.levelUpTitle ||
-                    `⬆ 升級！Lv.${hud.level}（血量 +1♥）— 武器 ${hud.levelUpChoices.length} 選 1`}
-                </h2>
-                <div style={{ textAlign: 'center', fontSize: 13, color: '#94a3b8', marginTop: 6, marginBottom: 18 }}>
-                  {actualCharId === 'lin_salmon'
-                    ? '✨ 林鮭魚被動發動：武器選擇多 1 個選項（4 選 1）！'
-                    : '選取新武器放入上方武器格（最多 6 格），點選上方兩把武器即可兩兩融合升級或合成超武！'}
+              <div
+                className="mc-panel"
+                style={{
+                  maxWidth: 480,
+                  width: '100%',
+                  padding: '12px 14px',
+                  background: 'rgba(24, 30, 44, 0.96)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <h2 style={{ margin: 0, color: '#facc15', fontSize: 16, lineHeight: 1.25 }}>
+                    {hud.levelUpTitle || `⬆ 升級 Lv.${hud.level}（+1♥）武器 ${hud.levelUpChoices.length} 選 1`}
+                  </h2>
+                  {actualCharId === 'lin_salmon' && (
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        color: '#fef08a',
+                        background: '#854d0e',
+                        padding: '2px 6px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      林鮭魚 4選1
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4, marginBottom: 10 }}>
+                  點選加入上方武器格（上限 6 格），點選兩格可融合升級或合成超武。
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))',
+                    gap: 8,
+                  }}
+                >
                   {hud.levelUpChoices.map((ch) => {
                     const w = WEAPONS[ch.weaponId];
                     const canFuseNow =
@@ -522,51 +549,89 @@ export const GameView: React.FC<Props> = ({
                         className="mc-panel"
                         onClick={() => engineRef.current?.chooseLevelUpWeapon(ch.uid)}
                         style={{
-                          padding: 16,
+                          padding: '9px 10px',
                           cursor: 'pointer',
-                          background: '#2a3142',
+                          background: canFuseNow ? '#323a4f' : '#252c3d',
                           borderColor: canFuseNow ? '#facc15' : '#0c0e14',
                           display: 'flex',
-                          flexDirection: 'column',
                           alignItems: 'center',
-                          textAlign: 'center',
-                          gap: 8,
+                          textAlign: 'left',
+                          gap: 10,
                         }}
                       >
                         {ch.isBonusGold ? (
                           <>
-                            <div style={{ fontSize: 38 }}>🪙</div>
-                            <div style={{ fontWeight: 900, fontSize: 17, color: '#facc15' }}>
-                              家族補給包
-                            </div>
-                            <div style={{ fontSize: 13, color: '#cbd5e1' }}>
-                              獲得 +{ch.goldAmount} 金幣，並額外回復 2 滴血量！
+                            <div style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }}>🪙</div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontWeight: 900, fontSize: 14, color: '#facc15' }}>家族補給包</div>
+                              <div style={{ fontSize: 12, color: '#e2e8f0', marginTop: 2, lineHeight: 1.35 }}>
+                                +{ch.goldAmount} 金幣並回復 2♥
+                              </div>
                             </div>
                           </>
                         ) : (
                           <>
-                            <PixelPortrait kind="weapon" id={ch.weaponId} size={56} />
-                            <div style={{ fontWeight: 900, fontSize: 16, color: w.color }}>
-                              {w.name} <span style={{ color: '#fde047' }}>Lv.{ch.displayLevel}</span>
+                            <div style={{ flexShrink: 0 }}>
+                              <PixelPortrait kind="weapon" id={ch.weaponId} size={36} />
                             </div>
-                            <div style={{ fontSize: 11, color: '#38bdf8', fontWeight: 700 }}>
-                              [{w.styleTag}]・⏱冷卻 {w.baseCooldown.toFixed(2)}s
-                            </div>
-                            <div style={{ fontSize: 12, color: '#cbd5e1' }}>{w.description}</div>
-                            {canFuseNow && (
+                            <div style={{ minWidth: 0, flex: 1 }}>
                               <div
                                 style={{
-                                  marginTop: 4,
-                                  padding: '2px 8px',
-                                  background: '#854d0e',
-                                  color: '#fef08a',
-                                  fontSize: 11,
-                                  fontWeight: 800,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 4,
                                 }}
                               >
-                                ⚡ 可與上方現有武器融合！
+                                <span
+                                  style={{
+                                    fontWeight: 900,
+                                    fontSize: 14,
+                                    color: w.color,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {w.name}
+                                </span>
+                                <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047', flexShrink: 0 }}>
+                                  L{ch.displayLevel}
+                                </span>
                               </div>
-                            )}
+                              <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
+                                {w.styleTag}・⏱{w.baseCooldown.toFixed(1)}s
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  color: '#e2e8f0',
+                                  marginTop: 3,
+                                  lineHeight: 1.3,
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                {w.description}
+                              </div>
+                              {canFuseNow && (
+                                <div
+                                  style={{
+                                    display: 'inline-block',
+                                    marginTop: 4,
+                                    padding: '1px 6px',
+                                    background: '#854d0e',
+                                    color: '#fef08a',
+                                    fontSize: 10.5,
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  ⚡ 可與現有武器融合
+                                </div>
+                              )}
+                            </div>
                           </>
                         )}
                       </div>
