@@ -677,6 +677,22 @@ export const GameView: React.FC<Props> = ({
                   <div style={{ fontSize: 13, color: '#4ade80', marginBottom: 12 }}>{saveFeedback}</div>
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <button
+                      className={`mc-btn ${bgmMuted ? '' : 'mc-btn-cyan'}`}
+                      style={{ fontSize: 13 }}
+                      onClick={() => setBgmMuted(soundEngine.toggleBgm())}
+                    >
+                      {bgmMuted ? '🎵 音樂：關' : '🎵 音樂：開'}
+                    </button>
+                    <button
+                      className={`mc-btn ${sfxMuted ? '' : 'mc-btn-green'}`}
+                      style={{ fontSize: 13 }}
+                      onClick={() => setSfxMuted(soundEngine.toggleSfx())}
+                    >
+                      {sfxMuted ? '🔇 音效：關' : '🔊 音效：開'}
+                    </button>
+                  </div>
                   <button
                     className="mc-btn mc-btn-green"
                     onClick={() => engineRef.current?.setPaused(false)}

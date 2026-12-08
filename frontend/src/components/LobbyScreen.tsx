@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { soundEngine } from '../game/audio';
 import { CHARACTER_LIST, CHARACTERS, STAGES } from '../game/data';
 import { CharacterId, PlayerProfile } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
@@ -32,6 +33,8 @@ export const LobbyScreen: React.FC<Props> = ({
   const [selectedChar, setSelectedChar] = useState<CharacterId>('lin_salmon');
   const [selectedPartner, setSelectedPartner] = useState<CharacterId>('lin_enyu');
   const [selectedStage, setSelectedStage] = useState<number>(1);
+  const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
+  const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
 
   const handleSelectChar = (id: CharacterId) => {
     setSelectedChar(id);
@@ -83,12 +86,26 @@ export const LobbyScreen: React.FC<Props> = ({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold} G</div>
           <div style={{ color: '#4ade80', fontSize: 13 }}>擊殺：{profile.total_kills}</div>
           {profile.dino_kills > 0 && (
             <div style={{ color: '#f87171', fontSize: 13 }}>🦖 屠龍：{profile.dino_kills}</div>
           )}
+          <button
+            className={`mc-btn ${bgmMuted ? '' : 'mc-btn-cyan'}`}
+            style={{ padding: '6px 10px', fontSize: 12 }}
+            onClick={() => setBgmMuted(soundEngine.toggleBgm())}
+          >
+            {bgmMuted ? '🎵 音樂：關' : '🎵 音樂：開'}
+          </button>
+          <button
+            className={`mc-btn ${sfxMuted ? '' : 'mc-btn-green'}`}
+            style={{ padding: '6px 10px', fontSize: 12 }}
+            onClick={() => setSfxMuted(soundEngine.toggleSfx())}
+          >
+            {sfxMuted ? '🔇 音效：關' : '🔊 音效：開'}
+          </button>
           <button className="mc-btn" style={{ padding: '6px 12px', fontSize: 12 }} onClick={onLogout}>
             切換帳號
           </button>

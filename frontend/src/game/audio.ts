@@ -11,6 +11,17 @@ class SoundEngine {
   private currentSeason: Season | null = null;
   private lastSfxTime: Record<string, number> = {};
 
+  constructor() {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        this.bgmMuted = localStorage.getItem('salmon_bgm_muted') === '1';
+        this.sfxMuted = localStorage.getItem('salmon_sfx_muted') === '1';
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   private ensureCtx(): AudioContext | null {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx =
@@ -45,6 +56,7 @@ class SoundEngine {
     isBgm = false
   ) {
     if (isBgm ? this.bgmMuted : this.sfxMuted) return;
+    if (freq <= 0) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
@@ -55,12 +67,60 @@ class SoundEngine {
     if (slideTo !== undefined) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(25, slideTo), now + duration);
     }
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+    if (isBgm) {
+      // Gentle musical ADSR envelope so BGM sounds warm & smooth, never harsh!
+      const atk = Math.min(0.025, duration * 0.2);
+      gain.gain.setValueAtTime(0.0005, now);
+      gain.gain.linearRampToValueAtTime(volume, now + atk);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + duration);
+    } else {
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+    }
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + duration + 0.015);
+    osc.stop(now + duration + 0.02);
+  }
+
+  private playBgmPerc(kind: 'kick' | 'hat', volume = 0.022) {
+    if (this.bgmMuted) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (kind === 'kick') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(125, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    } else {
+      const dur = 0.035;
+      const bufSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 5500;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume * 0.45, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+    }
   }
 
   private playNoise(duration: number, volume = 0.08, delay = 0) {
@@ -97,7 +157,6 @@ class SoundEngine {
 
   playSword() {
     if (!this.canPlaySfx('sword', 70)) return;
-    // Whip/sword crack + whoosh
     this.playNoise(0.08, 0.065);
     this.playTone(340, 0.1, 'sawtooth', 0.06, 95);
   }
@@ -130,11 +189,9 @@ class SoundEngine {
   playHit(isCrit = false) {
     if (!this.canPlaySfx(isCrit ? 'crit' : 'hit', isCrit ? 45 : 35)) return;
     if (isCrit) {
-      // Crisp weighty critical hit!
       this.playTone(260, 0.08, 'sawtooth', 0.08, 110);
       this.playTone(1180, 0.09, 'square', 0.065, 1560, 0.015);
     } else {
-      // Tactile punchy impact thud
       this.playTone(210, 0.055, 'triangle', 0.065, 78);
       this.playNoise(0.035, 0.04);
     }
@@ -193,7 +250,6 @@ class SoundEngine {
   }
 
   playBossSpawn() {
-    // Ominous dramatic mini-boss warning fanfare
     const notes = [196, 185, 174, 146];
     notes.forEach((n, i) => {
       this.playTone(n, 0.22, 'sawtooth', 0.1, n * 0.94, i * 0.18);
@@ -202,7 +258,6 @@ class SoundEngine {
   }
 
   playBossChest() {
-    // Vampire Survivors-style celebratory treasure chest fanfare!
     const notes = [523, 659, 784, 1046, 880, 1046, 1318, 1568];
     notes.forEach((n, i) => this.playTone(n, 0.14, 'triangle', 0.09, undefined, i * 0.075));
   }
@@ -223,7 +278,7 @@ class SoundEngine {
     notes.forEach((n, i) => this.playTone(n, 0.22, 'sawtooth', 0.085, n * 0.9, i * 0.18));
   }
 
-  // === 4 Distinct Seasonal BGM Themes (輕快 / 動感 / 柔和 / 晶瑩) ===
+  // === Rich 64-Step 4-Voice Seasonal BGM (A/A'/B/C Phrasing + Chords + Bass + Soft Rhythm) ===
   setSeasonBgm(season: Season) {
     if (this.currentSeason === season && this.bgmTimer !== null) return;
     this.currentSeason = season;
@@ -238,57 +293,187 @@ class SoundEngine {
     this.stopBgm(false);
     if (this.bgmMuted) return;
 
-    // Distinct tempo, waveform & mood per season!
-    const configs: Record<
-      Season,
-      { tempoMs: number; lead: number[]; bass: number[]; leadWave: OscillatorType; vol: number }
-    > = {
-      // 🌸 Spring: 輕快活潑 (Upbeat bouncy C-major pentatonic)
+    type SeasonSong = {
+      tempoMs: number;
+      lead: number[]; // 64 steps (0 = breath/rest)
+      chords: [number, number, number][]; // 8 chords, 1 per 8 steps
+      bass: number[]; // 8 bass roots, 1 per 8 steps
+      leadWave: OscillatorType;
+      shimmerOctave?: boolean;
+      percMode: 'light' | 'energetic' | 'none';
+      vol: number;
+    };
+
+    const songs: Record<Season, SeasonSong> = {
+      // 🌸 Spring: 輕快田園冒險 (C Major: C - G - Am - Em - F - C - Dm - G)
       spring: {
-        tempoMs: 210,
-        lead: [523, 659, 784, 659, 880, 784, 659, 587, 523, 659, 784, 1046, 880, 784, 659, 587],
-        bass: [262, 196, 220, 196],
+        tempoMs: 185,
         leadWave: 'triangle',
-        vol: 0.03,
-      },
-      // ☀️ Summer: 動感熱血 (Energetic driving arcade rhythm)
-      summer: {
-        tempoMs: 175,
-        lead: [330, 392, 440, 523, 440, 392, 494, 587, 523, 440, 392, 330, 392, 440, 523, 659],
-        bass: [165, 165, 196, 220],
-        leadWave: 'square',
-        vol: 0.024,
-      },
-      // 🍁 Autumn: 柔和抒情 (Gentle mellow warm arpeggios)
-      autumn: {
-        tempoMs: 290,
-        lead: [440, 523, 659, 587, 523, 440, 392, 440, 349, 440, 523, 494, 440, 392, 330, 392],
-        bass: [220, 175, 196, 165],
-        leadWave: 'sine',
+        percMode: 'light',
         vol: 0.036,
+        chords: [
+          [261.6, 329.6, 392.0], // C
+          [246.9, 293.7, 392.0], // G
+          [220.0, 261.6, 329.6], // Am
+          [246.9, 329.6, 392.0], // Em
+          [261.6, 349.2, 440.0], // F
+          [261.6, 329.6, 392.0], // C
+          [293.7, 349.2, 440.0], // Dm
+          [246.9, 293.7, 392.0], // G
+        ],
+        bass: [130.8, 196.0, 220.0, 164.8, 174.6, 130.8, 146.8, 196.0],
+        lead: [
+          // Section A: bright meadow theme
+          523, 659, 784, 0, 880, 784, 659, 523,
+          587, 784, 659, 0, 587, 494, 392, 0,
+          440, 523, 659, 0, 784, 659, 523, 440,
+          494, 659, 784, 0, 659, 0, 587, 0,
+          // Section B: soaring joyful refrain
+          698, 880, 1046, 0, 880, 784, 698, 659,
+          523, 659, 784, 1046, 880, 0, 784, 0,
+          587, 698, 880, 0, 784, 698, 659, 587,
+          784, 659, 587, 494, 587, 0, 523, 0,
+        ],
       },
-      // ❄️ Winter: 晶瑩柔和 (Crystalline music-box chimes)
-      winter: {
-        tempoMs: 265,
-        lead: [784, 659, 587, 659, 880, 784, 659, 523, 698, 659, 587, 523, 587, 659, 784, 1046],
-        bass: [262, 220, 175, 196],
+      // ☀️ Summer: 動感陽光冒險 (E Minor / G Major upbeat RPG groove)
+      summer: {
+        tempoMs: 155,
+        leadWave: 'triangle',
+        shimmerOctave: true,
+        percMode: 'energetic',
+        vol: 0.032,
+        chords: [
+          [246.9, 329.6, 392.0], // Em
+          [261.6, 329.6, 392.0], // C
+          [246.9, 293.7, 392.0], // G
+          [293.7, 370.0, 440.0], // D
+          [246.9, 329.6, 392.0], // Em
+          [261.6, 329.6, 392.0], // C
+          [220.0, 261.6, 329.6], // Am
+          [246.9, 311.1, 370.0], // B7
+        ],
+        bass: [164.8, 130.8, 196.0, 146.8, 164.8, 130.8, 220.0, 123.5],
+        lead: [
+          // Section A: energetic hero march
+          659, 0, 784, 659, 587, 659, 784, 988,
+          784, 0, 659, 523, 587, 659, 784, 0,
+          784, 880, 988, 0, 880, 784, 659, 587,
+          587, 740, 880, 0, 740, 0, 659, 0,
+          // Section B: syncopated adventure chorus
+          988, 0, 880, 784, 659, 784, 988, 1175,
+          1046, 0, 988, 784, 659, 0, 784, 0,
+          880, 784, 659, 523, 659, 784, 880, 0,
+          988, 880, 740, 659, 740, 0, 659, 0,
+        ],
+      },
+      // 🍁 Autumn: 柔和抒情金秋 (A Minor warm acoustic ballad, no harsh drums)
+      autumn: {
+        tempoMs: 240,
         leadWave: 'sine',
-        vol: 0.028,
+        percMode: 'none',
+        vol: 0.04,
+        chords: [
+          [220.0, 261.6, 329.6], // Am
+          [174.6, 220.0, 261.6], // F
+          [261.6, 329.6, 392.0], // C
+          [196.0, 246.9, 293.7], // G
+          [293.7, 349.2, 440.0], // Dm
+          [220.0, 261.6, 329.6], // Am
+          [164.8, 207.7, 246.9], // E
+          [220.0, 261.6, 329.6], // Am
+        ],
+        bass: [110.0, 174.6, 130.8, 196.0, 146.8, 110.0, 164.8, 110.0],
+        lead: [
+          // Section A: nostalgic maple breeze
+          659, 0, 587, 523, 440, 0, 523, 0,
+          523, 659, 698, 0, 659, 587, 523, 0,
+          523, 0, 659, 784, 659, 0, 523, 0,
+          587, 0, 494, 440, 392, 0, 0, 0,
+          // Section B: gentle emotional lift
+          698, 0, 880, 784, 698, 659, 587, 0,
+          659, 0, 523, 440, 523, 0, 659, 0,
+          587, 659, 587, 494, 415, 0, 494, 587,
+          523, 0, 440, 0, 440, 0, 0, 0,
+        ],
+      },
+      // ❄️ Winter: 晶瑩八音盒雪夜 (C Major / A Minor music-box chimes)
+      winter: {
+        tempoMs: 220,
+        leadWave: 'sine',
+        shimmerOctave: true,
+        percMode: 'none',
+        vol: 0.032,
+        chords: [
+          [261.6, 329.6, 392.0], // C
+          [246.9, 329.6, 392.0], // Em
+          [261.6, 349.2, 440.0], // F
+          [246.9, 293.7, 392.0], // G
+          [220.0, 261.6, 329.6], // Am
+          [261.6, 349.2, 440.0], // F
+          [293.7, 349.2, 440.0], // Dm
+          [246.9, 293.7, 392.0], // G
+        ],
+        bass: [130.8, 164.8, 174.6, 196.0, 220.0, 174.6, 146.8, 196.0],
+        lead: [
+          // Section A: crystalline snowfall bells
+          784, 0, 659, 784, 1046, 0, 784, 0,
+          988, 0, 784, 659, 784, 0, 0, 0,
+          880, 0, 784, 698, 659, 0, 523, 0,
+          587, 659, 784, 0, 587, 0, 0, 0,
+          // Section B: sparkling aurora music box
+          1046, 0, 988, 880, 784, 0, 659, 0,
+          698, 880, 1046, 0, 880, 0, 698, 0,
+          587, 698, 880, 988, 1046, 0, 880, 0,
+          784, 0, 659, 587, 523, 0, 0, 0,
+        ],
       },
     };
 
-    const cfg = configs[season];
+    const song = songs[season];
     this.bgmStep = 0;
+    const stepSec = song.tempoMs / 1000;
+
     this.bgmTimer = window.setInterval(() => {
       if (this.bgmMuted) return;
-      const n = cfg.lead[this.bgmStep % cfg.lead.length];
-      this.playTone(n, (cfg.tempoMs / 1000) * 0.82, cfg.leadWave, cfg.vol, undefined, 0, true);
-      if (this.bgmStep % 4 === 0) {
-        const b = cfg.bass[Math.floor(this.bgmStep / 4) % cfg.bass.length];
-        this.playTone(b, (cfg.tempoMs / 1000) * 1.4, 'triangle', cfg.vol * 0.7, undefined, 0, true);
+      const step = this.bgmStep % 64;
+      const bar = Math.floor(step / 8); // 0..7
+      const beatInBar = step % 8; // 0..7
+      const chord = song.chords[bar];
+      const bassRoot = song.bass[bar];
+
+      // 1. Lead melody with natural breathing rests
+      const leadNote = song.lead[step];
+      if (leadNote > 0) {
+        this.playTone(leadNote, stepSec * 1.35, song.leadWave, song.vol, undefined, 0, true);
+        if (song.shimmerOctave && step % 2 === 0) {
+          this.playTone(leadNote * 2, stepSec * 0.9, 'sine', song.vol * 0.24, undefined, 0, true);
+        }
       }
+
+      // 2. Flowing chord arpeggio accompaniment (adds harmonic richness!)
+      const arpNote = chord[beatInBar % 3];
+      if (beatInBar % 2 === 0) {
+        this.playTone(arpNote, stepSec * 1.6, 'sine', song.vol * 0.36, undefined, 0, true);
+      }
+
+      // 3. Warm bass groove on downbeats & syncopation
+      if (beatInBar === 0) {
+        this.playTone(bassRoot, stepSec * 3.2, 'triangle', song.vol * 0.72, undefined, 0, true);
+      } else if (beatInBar === 4) {
+        this.playTone(bassRoot * 1.5, stepSec * 2.0, 'triangle', song.vol * 0.45, undefined, 0, true);
+      }
+
+      // 4. Gentle season-matched rhythm
+      if (song.percMode === 'energetic') {
+        if (beatInBar === 0 || beatInBar === 4) this.playBgmPerc('kick', 0.028);
+        if (beatInBar % 2 === 1) this.playBgmPerc('hat', 0.018);
+      } else if (song.percMode === 'light') {
+        if (beatInBar === 0) this.playBgmPerc('kick', 0.018);
+        if (beatInBar === 2 || beatInBar === 6) this.playBgmPerc('hat', 0.012);
+      }
+
       this.bgmStep++;
-    }, cfg.tempoMs);
+    }, song.tempoMs);
   }
 
   stopBgm(clearSeason = true) {
@@ -303,6 +488,11 @@ class SoundEngine {
 
   toggleBgm(): boolean {
     this.bgmMuted = !this.bgmMuted;
+    try {
+      localStorage.setItem('salmon_bgm_muted', this.bgmMuted ? '1' : '0');
+    } catch {
+      // ignore
+    }
     if (this.bgmMuted) {
       this.stopBgm(false);
     } else if (this.currentSeason) {
@@ -313,6 +503,11 @@ class SoundEngine {
 
   toggleSfx(): boolean {
     this.sfxMuted = !this.sfxMuted;
+    try {
+      localStorage.setItem('salmon_sfx_muted', this.sfxMuted ? '1' : '0');
+    } catch {
+      // ignore
+    }
     return this.sfxMuted;
   }
 }

@@ -47,7 +47,37 @@ interface TerrainPatch {
   y: number;
   w: number;
   h: number;
-  kind: 'water' | 'path' | 'soulsand' | 'lava' | 'speedpad' | 'chorus';
+  kind:
+    | 'water'
+    | 'path'
+    | 'soulsand'
+    | 'lava'
+    | 'speedpad'
+    | 'chorus'
+    | 'flower_bed'
+    | 'wheat_field'
+    | 'ice_lake'
+    | 'campfire_pad'
+    | 'ancient_plaza';
+}
+
+type WorldPropKind =
+  | 'tulip'
+  | 'sunflower'
+  | 'mushroom'
+  | 'pumpkin'
+  | 'haybale'
+  | 'snowman'
+  | 'ice_crystal'
+  | 'lantern'
+  | 'stump'
+  | 'lilypad';
+
+interface WorldProp {
+  x: number;
+  y: number;
+  kind: WorldPropKind;
+  variant: number;
 }
 
 interface Enemy {
@@ -208,6 +238,7 @@ interface HiddenSecretNode {
 interface WorldChunk {
   obstacles: Obstacle[];
   patches: TerrainPatch[];
+  props: WorldProp[];
   secret?: HiddenSecretNode;
 }
 
@@ -311,11 +342,12 @@ export class GameEngine {
   private freezeTimer = 0;
   private revivesLeft = 0;
 
-  // Hidden Map Secrets (exploration collectibles)
+  // Hidden Map Secrets (exploration collectibles) & Campfire healing
   private collectedSecrets = new Set<string>();
   private secretAtkBonus = 0;
   private secretSpeedBonus = 0;
   private secretXpBonus = 0;
+  private campfireHealTimer = 4;
 
   // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
@@ -401,29 +433,43 @@ export class GameEngine {
     const cached = this.chunkCache.get(key);
     if (cached) return cached;
 
-    const chunk: WorldChunk = { obstacles: [], patches: [] };
+    const chunk: WorldChunk = { obstacles: [], patches: [], props: [] };
     const rand = seededRandom(this.worldSeed ^ (cx * 73856093) ^ (cy * 19349663) ^ (this.stageId * 83492791));
     const baseX = cx * CHUNK_SIZE;
     const baseY = cy * CHUNK_SIZE;
     const centerSeason = this.getSeasonAt(baseX + CHUNK_SIZE / 2, baseY + CHUNK_SIZE / 2);
 
-    // 1. Seasonal / Stage floor patch (1 per chunk ~75% chance)
-    if (rand() < 0.75) {
+    // 1. Rich Seasonal / Stage floor patches (1-2 per chunk: flower beds, wheat fields, ice lakes, campfires, plazas!)
+    const patchCount = rand() < 0.45 ? 2 : 1;
+    for (let pi = 0; pi < patchCount; pi++) {
       const pw = (2 + Math.floor(rand() * 3)) * TILE_SIZE;
       const ph = (2 + Math.floor(rand() * 3)) * TILE_SIZE;
       const px = baseX + Math.floor(rand() * 8) * TILE_SIZE;
       const py = baseY + Math.floor(rand() * 8) * TILE_SIZE;
       let kind: TerrainPatch['kind'] = 'path';
-      if (this.stageId === 2) {
+      const rRoll = rand();
+      if (rRoll < 0.1) {
+        kind = 'campfire_pad'; // Restoring campfire plaza!
+      } else if (rRoll < 0.2) {
+        kind = 'ancient_plaza';
+      } else if (this.stageId === 2) {
         kind = rand() < 0.55 ? 'soulsand' : 'lava';
       } else if (this.stageId === 3) {
         kind = rand() < 0.55 ? 'speedpad' : 'chorus';
       } else {
-        if (centerSeason === 'winter') kind = rand() < 0.55 ? 'speedpad' : 'water';
-        else if (centerSeason === 'spring') kind = rand() < 0.5 ? 'water' : 'path';
-        else kind = rand() < 0.35 ? 'water' : 'path';
+        if (centerSeason === 'spring') {
+          kind = rRoll < 0.5 ? 'flower_bed' : rRoll < 0.78 ? 'water' : 'path';
+        } else if (centerSeason === 'summer') {
+          kind = rRoll < 0.45 ? 'flower_bed' : rRoll < 0.72 ? 'water' : 'path';
+        } else if (centerSeason === 'autumn') {
+          kind = rRoll < 0.58 ? 'wheat_field' : rRoll < 0.8 ? 'path' : 'water';
+        } else {
+          kind = rRoll < 0.58 ? 'ice_lake' : rRoll < 0.82 ? 'speedpad' : 'ancient_plaza';
+        }
       }
-      chunk.patches.push({ x: px, y: py, w: pw, h: ph, kind });
+      const finalW = kind === 'campfire_pad' ? TILE_SIZE * 2 : pw;
+      const finalH = kind === 'campfire_pad' ? TILE_SIZE * 2 : ph;
+      chunk.patches.push({ x: px, y: py, w: finalW, h: finalH, kind });
     }
 
     // 2. Solid seasonal obstacles (2 to 3 per chunk, spaced cleanly)
@@ -478,6 +524,29 @@ export class GameEngine {
       if (!overlap) {
         chunk.obstacles.push({ x: ox, y: oy, w: ow, h: oh, kind });
       }
+    }
+
+    // 2.5 Rich Non-Blocking Seasonal Scenery Props (6-9 decorative props per chunk!)
+    const propPools: Record<Season, WorldPropKind[]> = {
+      spring: ['tulip', 'tulip', 'mushroom', 'lantern', 'stump'],
+      summer: ['sunflower', 'tulip', 'mushroom', 'stump', 'lantern'],
+      autumn: ['pumpkin', 'haybale', 'mushroom', 'stump', 'lantern'],
+      winter: ['snowman', 'ice_crystal', 'ice_crystal', 'lantern', 'stump'],
+    };
+    const pool = propPools[centerSeason];
+    const propCount = 6 + Math.floor(rand() * 4);
+    for (let i = 0; i < propCount; i++) {
+      const px = baseX + 26 + rand() * (CHUNK_SIZE - 52);
+      const py = baseY + 26 + rand() * (CHUNK_SIZE - 52);
+      const hitsObs = chunk.obstacles.some(
+        (o) => px >= o.x - 14 && px <= o.x + o.w + 14 && py >= o.y - 14 && py <= o.y + o.h + 14
+      );
+      if (hitsObs) continue;
+      const inWater = chunk.patches.some(
+        (p) => p.kind === 'water' && px >= p.x + 10 && px <= p.x + p.w - 10 && py >= p.y + 10 && py <= p.y + p.h - 10
+      );
+      const pKind: WorldPropKind = inWater ? 'lilypad' : pool[Math.floor(rand() * pool.length)];
+      chunk.props.push({ x: px, y: py, kind: pKind, variant: Math.floor(rand() * 3) });
     }
 
     // 3. Hidden Map Secret Shrine (~14% chance per chunk, away from spawn & obstacles!)
@@ -575,11 +644,22 @@ export class GameEngine {
     for (const p of ch.patches) {
       if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
         if (p.kind === 'water' || p.kind === 'soulsand') return 0.78;
-        if (p.kind === 'speedpad') return 1.28;
-        if (p.kind === 'path') return 1.1;
+        if (p.kind === 'speedpad' || p.kind === 'ice_lake') return 1.28;
+        if (p.kind === 'path' || p.kind === 'ancient_plaza') return 1.1;
+        if (p.kind === 'wheat_field') return 1.05;
       }
     }
     return 1.0;
+  }
+
+  private isOnCampfire(x: number, y: number): boolean {
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const p of ch.patches) {
+      if (p.kind === 'campfire_pad' && x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private initFreshRun() {
@@ -1061,7 +1141,7 @@ export class GameEngine {
     return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus;
   }
 
-  private updateHiddenSecrets() {
+  private updateHiddenSecrets(dt: number) {
     const chunks = this.getNearbyChunks(this.playerX, this.playerY);
     for (const ch of chunks) {
       const sec = ch.secret;
@@ -1069,6 +1149,19 @@ export class GameEngine {
       if (Math.hypot(this.playerX - sec.x, this.playerY - sec.y) <= 38) {
         this.collectHiddenSecret(sec);
       }
+    }
+
+    // Warm Campfire Rest Zone: heal +1 HP every 4 seconds when standing by a campfire!
+    if (this.hp < this.maxHp && this.isOnCampfire(this.playerX, this.playerY)) {
+      this.campfireHealTimer -= dt;
+      if (this.campfireHealTimer <= 0) {
+        this.campfireHealTimer = 4;
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+        soundEngine.playPickup();
+        this.addFloatingText(this.playerX, this.playerY - 30, '🏕️ 營火休憩 +1♥', '#fde68a', 14);
+      }
+    } else {
+      this.campfireHealTimer = Math.min(4, this.campfireHealTimer + dt * 0.5);
     }
   }
 
@@ -1284,7 +1377,7 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
-    this.updateHiddenSecrets();
+    this.updateHiddenSecrets(dt);
     this.updateCharacterPassive(dt);
     this.updatePartner(dt);
     this.updateWeapons(dt);
@@ -3446,7 +3539,8 @@ export class GameEngine {
       }
     }
 
-    // 1.5 Diverse Seasonal Floor Patches
+    // 1.5 Diverse Seasonal Floor Patches (Flower beds, Wheat fields, Ice lakes, Campfires, Ancient plazas!)
+    const nowSec = Date.now() / 1000;
     for (const ch of visibleChunks) {
       for (const p of ch.patches) {
         if (p.kind === 'water') {
@@ -3455,12 +3549,107 @@ export class GameEngine {
           ctx.strokeStyle = '#38bdf8';
           ctx.lineWidth = 3;
           ctx.strokeRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+          // Subtle calm water ripples
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+          ctx.fillRect(p.x + 14, p.y + 18, 18, 3);
+          ctx.fillRect(p.x + p.w - 34, p.y + p.h - 20, 20, 3);
         } else if (p.kind === 'path') {
           ctx.fillStyle = '#9ca3af';
           ctx.fillRect(p.x, p.y, p.w, p.h);
           ctx.strokeStyle = '#6b7280';
           ctx.lineWidth = 2;
           ctx.strokeRect(p.x, p.y, p.w, p.h);
+        } else if (p.kind === 'flower_bed') {
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.28)';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          const cols = Math.max(2, Math.floor(p.w / 28));
+          const rows = Math.max(2, Math.floor(p.h / 28));
+          const flowerColors = ['#f472b6', '#fde047', '#ffffff', '#c084fc'];
+          for (let fy = 0; fy < rows; fy++) {
+            for (let fx = 0; fx < cols; fx++) {
+              const bx = p.x + 14 + fx * 28;
+              const by = p.y + 14 + fy * 28;
+              ctx.fillStyle = '#15803d';
+              ctx.fillRect(bx - 1, by, 2, 6);
+              ctx.fillStyle = flowerColors[(fx * 3 + fy * 5) % flowerColors.length];
+              ctx.fillRect(bx - 3, by - 3, 6, 6);
+            }
+          }
+        } else if (p.kind === 'wheat_field') {
+          ctx.fillStyle = '#a16207';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillStyle = '#eab308';
+          for (let wy = p.y + 6; wy < p.y + p.h - 6; wy += 14) {
+            ctx.fillRect(p.x + 5, wy, p.w - 10, 6);
+          }
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x, p.y, p.w, p.h);
+        } else if (p.kind === 'ice_lake') {
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillStyle = 'rgba(240, 249, 255, 0.55)';
+          ctx.fillRect(p.x + 8, p.y + 8, p.w - 16, 6);
+          ctx.fillRect(p.x + 14, p.y + p.h - 20, p.w * 0.45, 4);
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+        } else if (p.kind === 'ancient_plaza') {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x + 4, p.y + 4, p.w - 8, p.h - 8);
+          ctx.strokeStyle = '#334155';
+          for (let px = p.x + 24; px < p.x + p.w; px += 24) {
+            ctx.beginPath();
+            ctx.moveTo(px, p.y);
+            ctx.lineTo(px, p.y + p.h);
+            ctx.stroke();
+          }
+          for (let py = p.y + 24; py < p.y + p.h; py += 24) {
+            ctx.beginPath();
+            ctx.moveTo(p.x, py);
+            ctx.lineTo(p.x + p.w, py);
+            ctx.stroke();
+          }
+        } else if (p.kind === 'campfire_pad') {
+          const cx = p.x + p.w / 2;
+          const cy = p.y + p.h / 2;
+          // Soft warm healing glow
+          const glow = ctx.createRadialGradient(cx, cy, 6, cx, cy, p.w * 0.65);
+          glow.addColorStop(0, 'rgba(251, 146, 60, 0.35)');
+          glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, p.w * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+          // Stone ring
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+          ctx.stroke();
+          // Crossed pixel logs
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(cx - 12, cy + 2, 24, 5);
+          ctx.fillRect(cx - 9, cy - 3, 18, 5);
+          // Gentle warm flame
+          const fH = 11 + Math.sin(nowSec * 3.5) * 2;
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.moveTo(cx - 8, cy + 2);
+          ctx.lineTo(cx, cy - fH);
+          ctx.lineTo(cx + 8, cy + 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.moveTo(cx - 4, cy + 2);
+          ctx.lineTo(cx, cy - fH * 0.6);
+          ctx.lineTo(cx + 4, cy + 2);
+          ctx.closePath();
+          ctx.fill();
         } else if (p.kind === 'soulsand') {
           ctx.fillStyle = '#3f2e21';
           ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -3485,8 +3674,95 @@ export class GameEngine {
       }
     }
 
+    // 1.7 Non-Blocking Seasonal Scenery Props (Tulips, Sunflowers, Pumpkins, Snowmen, Lanterns, Lilypads!)
+    for (const ch of visibleChunks) {
+      for (const pr of ch.props) {
+        const px = pr.x;
+        const py = pr.y;
+        if (pr.kind === 'tulip') {
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(px - 1, py - 2, 2, 8);
+          ctx.fillStyle = pr.variant === 0 ? '#f472b6' : pr.variant === 1 ? '#fde047' : '#fb7185';
+          ctx.fillRect(px - 4, py - 7, 8, 6);
+        } else if (pr.kind === 'sunflower') {
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(px - 1.5, py - 4, 3, 12);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(px - 6, py - 12, 12, 10);
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(px - 3, py - 9, 6, 4);
+        } else if (pr.kind === 'mushroom') {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(px - 2, py, 4, 6);
+          ctx.fillStyle = pr.variant === 0 ? '#ef4444' : '#a16207';
+          ctx.fillRect(px - 6, py - 5, 12, 6);
+          if (pr.variant === 0) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px - 3, py - 3, 2, 2);
+            ctx.fillRect(px + 2, py - 4, 2, 2);
+          }
+        } else if (pr.kind === 'pumpkin') {
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(px - 7, py - 6, 14, 12);
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(px - 2, py - 9, 4, 3);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(px - 4, py - 2, 3, 3);
+          ctx.fillRect(px + 1, py - 2, 3, 3);
+          ctx.fillRect(px - 3, py + 2, 6, 2);
+        } else if (pr.kind === 'haybale') {
+          ctx.fillStyle = '#ca8a04';
+          ctx.fillRect(px - 9, py - 6, 18, 12);
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(px - 9, py - 1, 18, 2);
+          ctx.strokeStyle = '#854d0e';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(px - 9, py - 6, 18, 12);
+        } else if (pr.kind === 'snowman') {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(px - 6, py, 12, 10);
+          ctx.fillRect(px - 5, py - 9, 10, 9);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(px, py - 5, 5, 2);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(px - 3, py - 7, 2, 2);
+          ctx.fillRect(px + 1, py - 7, 2, 2);
+        } else if (pr.kind === 'ice_crystal') {
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(px, py - 12);
+          ctx.lineTo(px + 6, py + 2);
+          ctx.lineTo(px - 6, py + 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(px - 1, py - 8, 2, 7);
+        } else if (pr.kind === 'lantern') {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px - 4, py - 10, 8, 14);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(px - 2.5, py - 7, 5, 6);
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+          ctx.beginPath();
+          ctx.arc(px, py - 4, 14, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (pr.kind === 'stump') {
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(px - 7, py - 4, 14, 9);
+          ctx.fillStyle = '#d6a26c';
+          ctx.fillRect(px - 5, py - 5, 10, 4);
+        } else if (pr.kind === 'lilypad') {
+          ctx.fillStyle = '#16a34a';
+          ctx.beginPath();
+          ctx.arc(px, py, 8, 0.25, Math.PI * 2 - 0.25);
+          ctx.lineTo(px, py);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
     // 2. Ground Burning / Frost / Poison Zones (Soft radial gradient + gentle rising bubbles/embers)
-    const nowSec = Date.now() / 1000;
     for (const z of this.groundZones) {
       ctx.save();
       const fade = Math.min(1, z.life / Math.max(0.2, z.maxLife * 0.35));
