@@ -303,6 +303,7 @@ export class GameEngine {
   private levelUpChoices: LevelUpChoice[] | null = null;
   private levelUpTitle: string | null = null;
   private lastSeason: Season | null = null;
+  private lastAnnouncedMinute = 0;
 
   // UI & State (NO screen shake for zero dizziness!)
   private paused = false;
@@ -1014,6 +1015,16 @@ export class GameEngine {
       this.showBanner(moodMap[curSeason], 2.4);
     }
 
+    // Every 1 minute (60s): Monster count, HP & speed ramp +5% per minute (capped at +50%!)
+    const curMinute = Math.floor(this.elapsedSeconds / 60);
+    if (curMinute > this.lastAnnouncedMinute) {
+      this.lastAnnouncedMinute = curMinute;
+      if (curMinute <= 10 && curMinute % 3 !== 0) {
+        const pct = Math.min(50, curMinute * 5);
+        this.showBanner(`🔥 第 ${curMinute} 分鐘！怪物數量、血量與速度漸強 +${pct}%（上限 +50%）`, 3.0);
+      }
+    }
+
     // Every 3 minutes (180s): Monster Wave Evolution + Named Mini-Boss!
     const nextWave = Math.min(5, Math.floor(this.elapsedSeconds / 180) + 1);
     if (nextWave > this.currentWaveTier) {
@@ -1021,7 +1032,7 @@ export class GameEngine {
       soundEngine.playBossSpawn();
       const bossName = this.spawnWaveElite(nextWave);
       this.showBanner(`👑 小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
-      this.spawnSurroundRing(20 + nextWave * 5);
+      this.spawnSurroundRing(Math.round((16 + nextWave * 4) * this.getMinuteScale()));
     }
 
     // 15-minute mark: Stage Clear + Dinosaur Climax!
@@ -2098,24 +2109,33 @@ export class GameEngine {
     }
   }
 
+  // +5% per minute, capped at +50% (1.50x max) for monster count, HP, and speed
+  private getMinuteScale(): number {
+    const mins = Math.floor(this.elapsedSeconds / 60);
+    return 1 + Math.min(0.5, mins * 0.05);
+  }
+
   private updateSpawning(dt: number) {
+    const minScale = this.getMinuteScale();
+    const maxCap = Math.round(320 * minScale); // 320 -> 480 at +50% cap!
+
     // Frequent surging surround rings every 26 seconds for genuine challenge!
     this.ringSpawnTimer -= dt;
     if (this.ringSpawnTimer <= 0) {
       this.ringSpawnTimer = 26;
-      this.spawnSurroundRing(18 + this.currentWaveTier * 5);
+      this.spawnSurroundRing(Math.round((14 + this.currentWaveTier * 4) * minScale));
     }
 
-    // High-density monster cap (480!)
-    if (this.enemies.length >= 480) return;
+    if (this.enemies.length >= maxCap) return;
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
 
     const wave = this.currentWaveTier;
-    const batchCount = 6 + wave * 3 + Math.floor(Math.random() * 3); // 9 -> 23 monsters per wave pulse!
+    const baseBatch = 5 + wave * 2 + Math.floor(Math.random() * 2);
+    const batchCount = Math.max(1, Math.round(baseBatch * minScale));
 
     for (let i = 0; i < batchCount; i++) {
-      if (this.enemies.length >= 480) break;
+      if (this.enemies.length >= maxCap) break;
       const ang = Math.random() * Math.PI * 2;
       const dist = 410 + Math.random() * 170;
       const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * dist));
@@ -2126,16 +2146,18 @@ export class GameEngine {
       this.spawnSingleEnemy(kind, sx, sy, wave, isElite);
     }
 
-    // Relentless spawn cadence (0.58s at Wave 1 -> 0.18s at Wave 5)
-    this.spawnTimer = Math.max(0.18, 0.58 - (wave - 1) * 0.1);
+    // Relentless spawn cadence scaled up to +50% faster!
+    const baseInterval = Math.max(0.22, 0.62 - (wave - 1) * 0.09);
+    this.spawnTimer = baseInterval / minScale;
   }
 
   private spawnSurroundRing(count: number) {
     const wave = this.currentWaveTier;
+    const maxCap = Math.round(320 * this.getMinuteScale());
     const radius = 385;
     const kind = this.pickEnemyKind(wave);
     for (let i = 0; i < count; i++) {
-      if (this.enemies.length >= 480) break;
+      if (this.enemies.length >= maxCap) break;
       const ang = (Math.PI * 2 * i) / count;
       const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
       const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
@@ -2145,6 +2167,7 @@ export class GameEngine {
   }
 
   private spawnWaveElite(wave: number): string {
+    const minScale = this.getMinuteScale();
     const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
       { kind: 'creeper', name: '巨型苦力怕王', hpMult: 14, speed: 92 },
       { kind: 'witch', name: '暗影女巫領主', hpMult: 18, speed: 84 },
@@ -2156,7 +2179,7 @@ export class GameEngine {
     const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 380));
     const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 380));
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(95 * cfg.hpMult * stage.difficultyMult);
+    const maxHp = Math.round(95 * cfg.hpMult * stage.difficultyMult * minScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: cfg.kind,
@@ -2167,7 +2190,7 @@ export class GameEngine {
       radius: 34,
       hp: maxHp,
       maxHp,
-      speed: cfg.speed,
+      speed: cfg.speed * minScale,
       xpValue: 120 * wave,
       goldChance: 1.0,
       shootTimer: 1.2,
@@ -2184,9 +2207,10 @@ export class GameEngine {
 
   private spawnSingleEnemy(kind: EnemyKind, sx: number, sy: number, wave: number, isElite: boolean) {
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const waveHpMult = 1 + (wave - 1) * 0.85;
-    const hpScale = stage.difficultyMult * waveHpMult * (isElite ? 4.0 : 1);
-    const spdScale = 1.15 + (wave - 1) * 0.1;
+    const minScale = this.getMinuteScale();
+    const waveHpMult = 1 + (wave - 1) * 0.72;
+    const hpScale = stage.difficultyMult * waveHpMult * minScale * (isElite ? 4.0 : 1);
+    const spdScale = (1.05 + (wave - 1) * 0.06) * minScale;
 
     let baseHp = 24;
     let speed = 82;
