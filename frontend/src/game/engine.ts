@@ -15,6 +15,8 @@ import {
   drawEnemySprite,
   drawItemIcon,
   drawObstacleSprite,
+  drawRealisticProjectile,
+  drawWeaponIcon,
   EnemyKind,
   ObstacleKind,
 } from './sprites';
@@ -24,6 +26,7 @@ import {
   ItemId,
   LevelUpChoice,
   PlayerUpgrades,
+  Season,
   SerializableMidRunState,
   WeaponId,
   WeaponInstance,
@@ -175,8 +178,24 @@ interface Shockwave {
   maxLife: number;
 }
 
-const WORLD_HALF = 2000;
+const WORLD_HALF = 12000; // 10x+ expanded giant 24,000 x 24,000 world!
 const TILE_SIZE = 48;
+const CHUNK_SIZE = TILE_SIZE * 12; // 576x576 per chunk
+
+const SEASON_PALETTES: Record<
+  Season,
+  { tileA: string; tileB: string; accent: string; label: string }
+> = {
+  spring: { tileA: '#65a844', tileB: '#5c9c3d', accent: '#f9a8d4', label: '🌸 春季・櫻花原野' },
+  summer: { tileA: '#438929', tileB: '#3a7a22', accent: '#86efac', label: '☀️ 夏季・翠綠盛夏' },
+  autumn: { tileA: '#b4692c', tileB: '#a35c23', accent: '#facc15', label: '🍁 秋季・楓紅金秋' },
+  winter: { tileA: '#cbd5e1', tileB: '#dbeafe', accent: '#7dd3fc', label: '❄️ 冬季・銀白雪原' },
+};
+
+interface WorldChunk {
+  obstacles: Obstacle[];
+  patches: TerrainPatch[];
+}
 
 const WAVE_NAMES = [
   '第 1 波・先鋒魔潮',
@@ -191,9 +210,9 @@ function nextUid(prefix: string): string {
   return `${prefix}_${uidCounter++}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-// Deterministic pseudo-random for consistent biome map layout per stage
+// Deterministic pseudo-random for consistent chunk generation
 function seededRandom(seed: number): () => number {
-  let s = seed % 2147483647;
+  let s = Math.abs(seed | 0) % 2147483647;
   if (s <= 0) s += 2147483646;
   return () => {
     s = (s * 16807) % 2147483647;
@@ -210,6 +229,9 @@ export class GameEngine {
   private characterId: CharacterId;
   private partnerId: CharacterId;
   private upgrades: PlayerUpgrades;
+  private worldSeed: number;
+  private spawnSafeX = 0;
+  private spawnSafeY = 0;
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -225,9 +247,8 @@ export class GameEngine {
   private joyDx = 0;
   private joyDy = 0;
 
-  // Terrain & Obstacles
-  private obstacles: Obstacle[] = [];
-  private patches: TerrainPatch[] = [];
+  // On-demand Minecraft Chunks for 24,000 x 24,000 giant world
+  private chunkCache = new Map<string, WorldChunk>();
 
   // Player & Partner
   private playerX = 0;
@@ -298,7 +319,7 @@ export class GameEngine {
   private texts: FloatingText[] = [];
   private shockwaves: Shockwave[] = [];
   private spawnTimer = 0.2;
-  private ringSpawnTimer = 38;
+  private ringSpawnTimer = 26;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -321,10 +342,11 @@ export class GameEngine {
     this.characterId = config.restoredState ? config.restoredState.characterId : config.characterId;
     this.partnerId = config.restoredState ? config.restoredState.partnerId : config.partnerId;
     this.upgrades = config.upgrades;
-
-    this.generateTerrain();
+    this.worldSeed = config.restoredState?.worldSeed ?? Math.floor(Math.random() * 900000 + 10000);
 
     if (config.restoredState) {
+      this.spawnSafeX = config.restoredState.playerX;
+      this.spawnSafeY = config.restoredState.playerY;
       this.restoreState(config.restoredState);
     } else {
       this.initFreshRun();
@@ -334,92 +356,146 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private generateTerrain() {
-    this.obstacles = [];
-    this.patches = [];
-    const rand = seededRandom(this.stageId * 9187 + 1337);
+  // Smooth randomized 4-season biome field across every corner of the 24,000 x 24,000 map
+  private getSeasonAt(wx: number, wy: number): Season {
+    const s1 = (this.worldSeed % 997) * 0.017;
+    const s2 = ((this.worldSeed * 7) % 991) * 0.013;
+    const v =
+      Math.sin(wx * 0.00055 + s1) * 0.55 +
+      Math.cos(wy * 0.00055 + s2) * 0.55 +
+      Math.sin((wx + wy) * 0.00032 - s1) * 0.45 +
+      Math.cos((wx - wy) * 0.00028 + s2) * 0.35;
+    if (v < -0.45) return 'winter';
+    if (v < 0.05) return 'autumn';
+    if (v < 0.52) return 'spring';
+    return 'summer';
+  }
 
-    // 1. Floor Terrain Patches (paths, ponds, soul sand, speed pads)
-    const patchKinds: TerrainPatch['kind'][] =
-      this.stageId === 1
-        ? ['water', 'path', 'path']
-        : this.stageId === 2
-        ? ['soulsand', 'lava', 'soulsand']
-        : ['speedpad', 'chorus', 'speedpad'];
+  private getChunk(cx: number, cy: number): WorldChunk {
+    const key = `${cx},${cy}`;
+    const cached = this.chunkCache.get(key);
+    if (cached) return cached;
 
-    for (let i = 0; i < 42; i++) {
-      const w = (2 + Math.floor(rand() * 4)) * TILE_SIZE;
-      const h = (2 + Math.floor(rand() * 4)) * TILE_SIZE;
-      const x = Math.round(((rand() * 2 - 1) * (WORLD_HALF - 260)) / TILE_SIZE) * TILE_SIZE;
-      const y = Math.round(((rand() * 2 - 1) * (WORLD_HALF - 260)) / TILE_SIZE) * TILE_SIZE;
-      // Keep center spawn zone clear
-      if (Math.hypot(x + w / 2, y + h / 2) < 220) continue;
-      this.patches.push({
-        x,
-        y,
-        w,
-        h,
-        kind: patchKinds[Math.floor(rand() * patchKinds.length)],
-      });
+    const chunk: WorldChunk = { obstacles: [], patches: [] };
+    const rand = seededRandom(this.worldSeed ^ (cx * 73856093) ^ (cy * 19349663) ^ (this.stageId * 83492791));
+    const baseX = cx * CHUNK_SIZE;
+    const baseY = cy * CHUNK_SIZE;
+    const centerSeason = this.getSeasonAt(baseX + CHUNK_SIZE / 2, baseY + CHUNK_SIZE / 2);
+
+    // 1. Seasonal / Stage floor patch (1 per chunk ~75% chance)
+    if (rand() < 0.75) {
+      const pw = (2 + Math.floor(rand() * 3)) * TILE_SIZE;
+      const ph = (2 + Math.floor(rand() * 3)) * TILE_SIZE;
+      const px = baseX + Math.floor(rand() * 8) * TILE_SIZE;
+      const py = baseY + Math.floor(rand() * 8) * TILE_SIZE;
+      let kind: TerrainPatch['kind'] = 'path';
+      if (this.stageId === 2) {
+        kind = rand() < 0.55 ? 'soulsand' : 'lava';
+      } else if (this.stageId === 3) {
+        kind = rand() < 0.55 ? 'speedpad' : 'chorus';
+      } else {
+        if (centerSeason === 'winter') kind = rand() < 0.55 ? 'speedpad' : 'water';
+        else if (centerSeason === 'spring') kind = rand() < 0.5 ? 'water' : 'path';
+        else kind = rand() < 0.35 ? 'water' : 'path';
+      }
+      chunk.patches.push({ x: px, y: py, w: pw, h: ph, kind });
     }
 
-    // 2. Solid Minecraft Obstacles (provide real bullet cover & pathing variety!)
-    const obsKinds: ObstacleKind[] =
-      this.stageId === 1
-        ? ['oak_tree', 'oak_tree', 'cobble_rock', 'wood_ruin']
-        : this.stageId === 2
-        ? ['obsidian_pillar', 'nether_wall', 'glowstone_tower']
-        : ['end_pillar', 'purpur_ruin', 'end_pillar'];
+    // 2. Solid seasonal obstacles (2 to 3 per chunk, spaced cleanly)
+    const obsCount = 2 + (rand() < 0.5 ? 1 : 0);
+    for (let i = 0; i < obsCount; i++) {
+      let kind: ObstacleKind;
+      if (this.stageId === 2) {
+        const netherPool: ObstacleKind[] =
+          centerSeason === 'winter'
+            ? ['obsidian_pillar', 'ice_pillar', 'nether_wall']
+            : ['obsidian_pillar', 'nether_wall', 'glowstone_tower'];
+        kind = netherPool[Math.floor(rand() * netherPool.length)];
+      } else if (this.stageId === 3) {
+        const endPool: ObstacleKind[] =
+          centerSeason === 'winter'
+            ? ['end_pillar', 'ice_pillar', 'purpur_ruin']
+            : ['end_pillar', 'purpur_ruin', 'obsidian_pillar'];
+        kind = endPool[Math.floor(rand() * endPool.length)];
+      } else {
+        if (centerSeason === 'spring') {
+          kind = rand() < 0.65 ? 'sakura_tree' : rand() < 0.5 ? 'cobble_rock' : 'wood_ruin';
+        } else if (centerSeason === 'summer') {
+          kind = rand() < 0.6 ? 'oak_tree' : rand() < 0.5 ? 'cobble_rock' : 'wood_ruin';
+        } else if (centerSeason === 'autumn') {
+          kind = rand() < 0.65 ? 'autumn_tree' : rand() < 0.5 ? 'wood_ruin' : 'cobble_rock';
+        } else {
+          kind = rand() < 0.55 ? 'snow_pine' : 'ice_pillar';
+        }
+      }
 
-    let attempts = 0;
-    while (this.obstacles.length < 64 && attempts < 400) {
-      attempts++;
-      const kind = obsKinds[Math.floor(rand() * obsKinds.length)];
       const isWall = kind === 'wood_ruin' || kind === 'nether_wall' || kind === 'purpur_ruin';
-      const w = isWall ? (rand() < 0.5 ? TILE_SIZE * 2.5 : TILE_SIZE * 1.2) : TILE_SIZE * 1.25;
-      const h = isWall ? (w > TILE_SIZE * 2 ? TILE_SIZE * 1.1 : TILE_SIZE * 2.5) : TILE_SIZE * 1.25;
-      const x = (rand() * 2 - 1) * (WORLD_HALF - 200);
-      const y = (rand() * 2 - 1) * (WORLD_HALF - 200);
+      const ow = isWall ? (rand() < 0.5 ? TILE_SIZE * 2.2 : TILE_SIZE * 1.15) : TILE_SIZE * 1.2;
+      const oh = isWall ? (ow > TILE_SIZE * 1.8 ? TILE_SIZE * 1.05 : TILE_SIZE * 2.2) : TILE_SIZE * 1.2;
+      const ox = baseX + 48 + rand() * (CHUNK_SIZE - 96 - ow);
+      const oy = baseY + 48 + rand() * (CHUNK_SIZE - 96 - oh);
 
-      // Keep spawn area around (0,0) clear
-      if (Math.hypot(x + w / 2, y + h / 2) < 230) continue;
+      // Keep initial random spawn zone safe & clear
+      if (Math.hypot(ox + ow / 2 - this.spawnSafeX, oy + oh / 2 - this.spawnSafeY) < 210) continue;
 
-      // Keep generous spacing between obstacles so player never gets trapped
-      let tooClose = false;
-      for (const o of this.obstacles) {
+      let overlap = false;
+      for (const existing of chunk.obstacles) {
         if (
-          x < o.x + o.w + 95 &&
-          x + w + 95 > o.x &&
-          y < o.y + o.h + 95 &&
-          y + h + 95 > o.y
+          ox < existing.x + existing.w + 85 &&
+          ox + ow + 85 > existing.x &&
+          oy < existing.y + existing.h + 85 &&
+          oy + oh + 85 > existing.y
         ) {
-          tooClose = true;
+          overlap = true;
           break;
         }
       }
-      if (!tooClose) {
-        this.obstacles.push({ x, y, w, h, kind });
+      if (!overlap) {
+        chunk.obstacles.push({ x: ox, y: oy, w: ow, h: oh, kind });
       }
     }
+
+    // Cap cache size to keep memory tiny even after long exploration
+    if (this.chunkCache.size > 260) {
+      const firstKey = this.chunkCache.keys().next().value;
+      if (firstKey !== undefined) this.chunkCache.delete(firstKey);
+    }
+    this.chunkCache.set(key, chunk);
+    return chunk;
+  }
+
+  private getNearbyChunks(x: number, y: number): WorldChunk[] {
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cy = Math.floor(y / CHUNK_SIZE);
+    const list: WorldChunk[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        list.push(this.getChunk(cx + dx, cy + dy));
+      }
+    }
+    return list;
   }
 
   private resolveObstacleCollision(x: number, y: number, radius: number): { x: number; y: number } {
     let rx = x;
     let ry = y;
-    for (const o of this.obstacles) {
-      const closestX = Math.max(o.x, Math.min(rx, o.x + o.w));
-      const closestY = Math.max(o.y, Math.min(ry, o.y + o.h));
-      const dx = rx - closestX;
-      const dy = ry - closestY;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.001) {
-          const push = radius - dist;
-          rx += (dx / dist) * push;
-          ry += (dy / dist) * push;
-        } else {
-          rx += radius;
+    const chunks = this.getNearbyChunks(rx, ry);
+    for (const ch of chunks) {
+      for (const o of ch.obstacles) {
+        const closestX = Math.max(o.x, Math.min(rx, o.x + o.w));
+        const closestY = Math.max(o.y, Math.min(ry, o.y + o.h));
+        const dx = rx - closestX;
+        const dy = ry - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq);
+          if (dist > 0.001) {
+            const push = radius - dist;
+            rx += (dx / dist) * push;
+            ry += (dy / dist) * push;
+          } else {
+            rx += radius;
+          }
         }
       }
     }
@@ -427,16 +503,24 @@ export class GameEngine {
   }
 
   private pointHitsObstacle(x: number, y: number, pad = 0): boolean {
-    for (const o of this.obstacles) {
-      if (x >= o.x - pad && x <= o.x + o.w + pad && y >= o.y - pad && y <= o.y + o.h + pad) {
-        return true;
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cy = Math.floor(y / CHUNK_SIZE);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.getChunk(cx + dx, cy + dy);
+        for (const o of ch.obstacles) {
+          if (x >= o.x - pad && x <= o.x + o.w + pad && y >= o.y - pad && y <= o.y + o.h + pad) {
+            return true;
+          }
+        }
       }
     }
     return false;
   }
 
   private getTerrainSpeedMult(x: number, y: number): number {
-    for (const p of this.patches) {
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const p of ch.patches) {
       if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
         if (p.kind === 'water' || p.kind === 'soulsand') return 0.78;
         if (p.kind === 'speedpad') return 1.28;
@@ -447,6 +531,16 @@ export class GameEngine {
   }
 
   private initFreshRun() {
+    // Random spawn location anywhere inside [-8000, +8000] on every new run!
+    const spawnX = Math.round((Math.random() * 2 - 1) * 8000);
+    const spawnY = Math.round((Math.random() * 2 - 1) * 8000);
+    this.spawnSafeX = spawnX;
+    this.spawnSafeY = spawnY;
+    this.playerX = spawnX;
+    this.playerY = spawnY;
+    this.partnerX = spawnX - 48;
+    this.partnerY = spawnY + 20;
+
     const baseMaxHp = 10 + (this.upgrades.max_hp || 0);
     this.maxHp = baseMaxHp;
     this.hp = baseMaxHp;
@@ -469,7 +563,11 @@ export class GameEngine {
     this.items = [null, null, null];
     this.ultCooldown = 0;
     this.currentWaveTier = 1;
-    this.showBanner(`第 ${this.stageId} 關開始！善用地形掩體，收集 56 種武器分支！`, 3.5);
+    const startSeason = this.getSeasonAt(spawnX, spawnY);
+    this.showBanner(
+      `第 ${this.stageId} 關・隨機降落於 ${SEASON_PALETTES[startSeason].label}！`,
+      3.5
+    );
   }
 
   private restoreState(s: SerializableMidRunState) {
@@ -489,7 +587,7 @@ export class GameEngine {
     this.stageCleared = s.stageCleared;
     this.dinoActive = s.dinoActive;
     this.dinoKilled = s.dinoKilled;
-    this.weapons = s.weapons.filter((w) => Boolean(WEAPONS[w.id])).map((w) => ({ ...w }));
+    this.weapons = s.weapons.filter((w) => Boolean(WEAPONS[w.id])).slice(0, MAX_WEAPON_SLOTS).map((w) => ({ ...w }));
     this.items = [s.items[0] ?? null, s.items[1] ?? null, s.items[2] ?? null];
     this.ultCooldown = s.ultCooldown;
     this.invincibleTimer = s.invincibleTimer;
@@ -506,6 +604,7 @@ export class GameEngine {
     const dino = this.enemies.find((e) => e.isDino);
     return {
       version: 1,
+      worldSeed: this.worldSeed,
       stageId: this.stageId,
       characterId: this.characterId,
       partnerId: this.partnerId,
@@ -1079,6 +1178,7 @@ export class GameEngine {
   }
 
   private getOrbitalSpecs(): {
+    weaponId: WeaponId;
     count: number;
     radius: number;
     damage: number;
@@ -1087,6 +1187,7 @@ export class GameEngine {
     isSuper: boolean;
   }[] {
     const specs: {
+      weaponId: WeaponId;
       count: number;
       radius: number;
       damage: number;
@@ -1100,6 +1201,7 @@ export class GameEngine {
       if (!def || def.pattern !== 'orbital') continue;
       const lvMult = 1 + (w.level - 1) * 0.36;
       specs.push({
+        weaponId: w.id,
         count: Math.min(14, (def.isSuper ? 4 : 2) + w.level),
         radius: 88 + ringIdx * 34 + w.level * 12,
         damage: Math.round(def.baseDamage * lvMult * this.getAttackMult()),
@@ -2652,7 +2754,7 @@ export class GameEngine {
     const camX = Math.round(this.playerX - w / 2);
     const camY = Math.round(this.playerY - h / 2);
 
-    // 1. Minecraft Voxel Ground Tiles
+    // 1. Seasonal Minecraft Voxel Ground Tiles (Spring / Summer / Autumn / Winter!)
     const startCol = Math.floor(camX / TILE_SIZE) - 1;
     const endCol = Math.ceil((camX + w) / TILE_SIZE) + 1;
     const startRow = Math.floor(camY / TILE_SIZE) - 1;
@@ -2673,12 +2775,26 @@ export class GameEngine {
           continue;
         }
 
-        ctx.fillStyle = (c + r) % 2 === 0 ? stage.tileA : stage.tileB;
+        const tileSeason = this.getSeasonAt(wx, wy);
+        const pal = SEASON_PALETTES[tileSeason];
+        if (this.stageId === 1) {
+          ctx.fillStyle = (c + r) % 2 === 0 ? pal.tileA : pal.tileB;
+        } else {
+          // Stage 2 (Nether) & Stage 3 (End) keep biome identity while reflecting seasonal accents
+          ctx.fillStyle =
+            tileSeason === 'winter'
+              ? (c + r) % 2 === 0
+                ? '#334155'
+                : '#1e293b'
+              : (c + r) % 2 === 0
+              ? stage.tileA
+              : stage.tileB;
+        }
         ctx.fillRect(sx, sy, TILE_SIZE, TILE_SIZE);
 
         const hash = Math.abs((c * 73856093) ^ (r * 19349663)) % 17;
         if (hash < 3) {
-          ctx.fillStyle = stage.tileAccent;
+          ctx.fillStyle = this.stageId === 1 ? pal.accent : tileSeason === 'spring' ? '#f472b6' : tileSeason === 'autumn' ? '#f59e0b' : tileSeason === 'winter' ? '#7dd3fc' : stage.tileAccent;
           ctx.fillRect(sx + (hash + 2) * 8, sy + ((hash * 5) % 4) * 10 + 4, 8, 8);
         }
       }
@@ -2686,43 +2802,54 @@ export class GameEngine {
 
     ctx.translate(-camX, -camY);
 
-    // 1.5 Diverse Biome Floor Patches (Ponds, Paths, Soul Sand, Lava, End Speed Pads)
-    for (const p of this.patches) {
-      if (p.x + p.w < camX - 50 || p.x > camX + w + 50 || p.y + p.h < camY - 50 || p.y > camY + h + 50) {
-        continue;
+    // Gather visible chunks for floor patches & obstacles
+    const minCx = Math.floor((camX - 80) / CHUNK_SIZE);
+    const maxCx = Math.floor((camX + w + 80) / CHUNK_SIZE);
+    const minCy = Math.floor((camY - 80) / CHUNK_SIZE);
+    const maxCy = Math.floor((camY + h + 80) / CHUNK_SIZE);
+    const visibleChunks: WorldChunk[] = [];
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        visibleChunks.push(this.getChunk(cx, cy));
       }
-      if (p.kind === 'water') {
-        ctx.fillStyle = '#0284c7';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
-      } else if (p.kind === 'path') {
-        ctx.fillStyle = '#9ca3af';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.strokeStyle = '#6b7280';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(p.x, p.y, p.w, p.h);
-      } else if (p.kind === 'soulsand') {
-        ctx.fillStyle = '#3f2e21';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.strokeStyle = '#5c4033';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
-      } else if (p.kind === 'lava') {
-        ctx.fillStyle = '#ea580c';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(p.x + 12, p.y + 12, p.w - 24, p.h - 24);
-      } else if (p.kind === 'speedpad') {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
-      } else if (p.kind === 'chorus') {
-        ctx.fillStyle = 'rgba(147, 51, 234, 0.35)';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
+    }
+
+    // 1.5 Diverse Seasonal Floor Patches
+    for (const ch of visibleChunks) {
+      for (const p of ch.patches) {
+        if (p.kind === 'water') {
+          ctx.fillStyle = '#0284c7';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+        } else if (p.kind === 'path') {
+          ctx.fillStyle = '#9ca3af';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#6b7280';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x, p.y, p.w, p.h);
+        } else if (p.kind === 'soulsand') {
+          ctx.fillStyle = '#3f2e21';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#5c4033';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+        } else if (p.kind === 'lava') {
+          ctx.fillStyle = '#ea580c';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(p.x + 12, p.y + 12, p.w - 24, p.h - 24);
+        } else if (p.kind === 'speedpad') {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
+        } else if (p.kind === 'chorus') {
+          ctx.fillStyle = 'rgba(147, 51, 234, 0.35)';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+        }
       }
     }
 
@@ -2758,12 +2885,11 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 4. Solid Minecraft Obstacles (Trees, Rocks, Ruins, Pillars)
-    for (const o of this.obstacles) {
-      if (o.x + o.w < camX - 60 || o.x > camX + w + 60 || o.y + o.h < camY - 60 || o.y > camY + h + 60) {
-        continue;
+    // 4. Solid Seasonal Minecraft Obstacles (Sakura, Oak, Maple, Snow Pine, Ice, Ruins, Pillars)
+    for (const ch of visibleChunks) {
+      for (const o of ch.obstacles) {
+        drawObstacleSprite(ctx, o.kind, o.x, o.y, o.w, o.h);
       }
-      drawObstacleSprite(ctx, o.kind, o.x, o.y, o.w, o.h);
     }
 
     // 5. Shockwaves
@@ -2781,6 +2907,7 @@ export class GameEngine {
     // 6. Pickups
     const nowSec = Date.now() / 1000;
     for (const p of this.pickups) {
+      if (Math.abs(p.x - this.playerX) > w * 0.65 || Math.abs(p.y - this.playerY) > h * 0.65) continue;
       const bob = Math.sin(nowSec * 5 + p.bobOffset) * 3;
       if (p.kind === 'xp') {
         ctx.fillStyle = '#065f46';
@@ -2802,6 +2929,9 @@ export class GameEngine {
     // 7. Enemies
     const isFrozen = this.freezeTimer > 0;
     for (const e of this.enemies) {
+      if (!e.isDino && (Math.abs(e.x - this.playerX) > w * 0.65 || Math.abs(e.y - this.playerY) > h * 0.65)) {
+        continue;
+      }
       drawEnemySprite(ctx, e.kind, e.x, e.y, e.radius, e.walkPhase, {
         hurtFlash: e.hurtTimer > 0,
         frozen: isFrozen || e.slowTimer > 0,
@@ -2820,7 +2950,7 @@ export class GameEngine {
       }
     }
 
-    // 8. Orbitals
+    // 8. Realistic Orbiting Weapons (using detailed weapon silhouettes!)
     const orbitals = this.getOrbitalSpecs();
     for (let sIdx = 0; sIdx < orbitals.length; sIdx++) {
       const spec = orbitals[sIdx];
@@ -2829,13 +2959,12 @@ export class GameEngine {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
-        const sz = spec.isSuper ? 22 : 18;
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(ox - sz / 2 - 2, oy - sz / 2 - 2, sz + 4, sz + 4);
-        ctx.fillStyle = spec.color;
-        ctx.fillRect(ox - sz / 2, oy - sz / 2, sz, sz);
-        ctx.fillStyle = spec.accentColor;
-        ctx.fillRect(ox - 4, oy - 4, 8, 8);
+        const sz = spec.isSuper ? 30 : 25;
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.rotate(ang + Math.PI / 2);
+        drawWeaponIcon(ctx, spec.weaponId, 0, 0, sz);
+        ctx.restore();
       }
     }
 
@@ -2869,72 +2998,21 @@ export class GameEngine {
       );
     }
 
-    // 10. Player Projectiles
+    // 10. Realistic Player Projectiles!
     for (const p of this.projectiles) {
-      ctx.save();
-      if ((p.kind === 'laser' || p.kind === 'lightning') && p.endX !== undefined && p.endY !== undefined) {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = p.radius;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        if (p.kind === 'lightning') {
-          const midY = (p.y + p.endY) / 2;
-          ctx.lineTo(p.x + (Math.random() - 0.5) * 32, midY - 40);
-          ctx.lineTo(p.x + (Math.random() - 0.5) * 32, midY + 40);
-        }
-        ctx.lineTo(p.endX, p.endY);
-        ctx.stroke();
-        ctx.strokeStyle = p.accentColor;
-        ctx.lineWidth = Math.max(3, p.radius * 0.4);
-        ctx.stroke();
-      } else if (p.kind === 'whip' && p.width && p.height) {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.width / 2, p.y - p.height / 2, p.width, p.height);
-        ctx.fillStyle = p.accentColor;
-        ctx.fillRect(p.x - p.width / 2 + 6, p.y - p.height / 4, p.width - 12, p.height / 2);
-      } else if (p.kind === 'slash') {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 12;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (p.kind === 'scythe') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle ?? 0);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.radius, -4, p.radius * 2, 8);
-        ctx.fillStyle = p.accentColor;
-        ctx.fillRect(p.radius * 0.2, -p.radius * 0.8, 7, p.radius * 1.4);
-      } else if (p.kind === 'anvil' || p.kind === 'meteor') {
-        if (p.targetX !== undefined && p.targetY !== undefined) {
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-          ctx.beginPath();
-          ctx.arc(p.targetX, p.targetY, p.explodeRadius ?? 60, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.radius, p.y - p.radius, p.radius * 2, p.radius * 2);
-        ctx.fillStyle = p.accentColor;
-        ctx.fillRect(p.x - p.radius * 0.5, p.y - p.radius * 0.5, p.radius, p.radius);
-      } else {
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(p.x - p.radius - 1, p.y - p.radius - 1, p.radius * 2 + 2, p.radius * 2 + 2);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.radius, p.y - p.radius, p.radius * 2, p.radius * 2);
-        ctx.fillStyle = p.accentColor;
-        ctx.fillRect(p.x - p.radius * 0.45, p.y - p.radius * 0.45, p.radius * 0.9, p.radius * 0.9);
-      }
-      ctx.restore();
+      drawRealisticProjectile(ctx, p);
     }
 
     // 11. Enemy Bullets
     for (const b of this.enemyBullets) {
-      ctx.fillStyle = '#18181b';
-      ctx.fillRect(b.x - b.radius - 1, b.y - b.radius - 1, b.radius * 2 + 2, b.radius * 2 + 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius + 1.5, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = b.color;
-      ctx.fillRect(b.x - b.radius, b.y - b.radius, b.radius * 2, b.radius * 2);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // 12. Particles & Floating Texts
@@ -3003,6 +3081,7 @@ export class GameEngine {
       stageDuration: STAGE_DURATION_SECONDS,
       waveTier: this.currentWaveTier,
       waveName: WAVE_NAMES[this.currentWaveTier - 1] || WAVE_NAMES[0],
+      season: this.getSeasonAt(this.playerX, this.playerY),
       stageCleared: this.stageCleared,
       dinoActive: this.dinoActive,
       dinoHp: dino ? Math.max(0, Math.round(dino.hp)) : 0,

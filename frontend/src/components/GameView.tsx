@@ -164,36 +164,36 @@ export const GameView: React.FC<Props> = ({
 
       {hud && (
         <>
-          {/* Compact Top-Only Unified HUD Bar (Zero obstruction on bottom/center battlefield!) */}
+          {/* Ultra-Slim Top HUD Bar (6 weapon slots, compact HP/XP, season badge, zero clutter!) */}
           <div
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
               right: 0,
-              background: 'rgba(15, 19, 28, 0.86)',
-              borderBottom: '3px solid #0c0e14',
-              padding: '6px 10px',
+              background: 'rgba(12, 16, 24, 0.78)',
+              borderBottom: '2px solid #0c0e14',
+              padding: '3px 8px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 6,
               flexWrap: 'wrap',
               zIndex: 10,
             }}
           >
-            {/* Left: Compact Player Stats + HP/XP + Ult */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ minWidth: 175 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 900 }}>
+            {/* Left: Ultra-Slim HP / XP / Gold / Kills + Lin Enyu Ult */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ width: 124 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontWeight: 900, lineHeight: 1.1 }}>
                   <span style={{ color: CHARACTERS[actualCharId].primaryColor }}>
-                    {CHARACTERS[actualCharId].name} Lv.{hud.level}
+                    {CHARACTERS[actualCharId].name} L{hud.level}
                   </span>
                   <span style={{ color: '#ef4444' }}>
-                    ♥ {hud.hp}/{hud.maxHp}
+                    ♥{hud.hp}/{hud.maxHp}
                   </span>
                 </div>
-                <div style={{ height: 8, background: '#111827', border: '1px solid #000', marginTop: 2 }}>
+                <div style={{ height: 5, background: '#111827', border: '1px solid #000', marginTop: 2 }}>
                   <div
                     style={{
                       width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
@@ -202,7 +202,7 @@ export const GameView: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <div style={{ height: 5, background: '#111827', border: '1px solid #000', marginTop: 2 }}>
+                <div style={{ height: 3, background: '#111827', marginTop: 1 }}>
                   <div
                     style={{
                       width: `${Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100))}%`,
@@ -211,9 +211,9 @@ export const GameView: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <div style={{ display: 'flex', gap: 10, fontSize: 11, marginTop: 2 }}>
-                  <span style={{ color: '#facc15', fontWeight: 800 }}>🪙 {hud.gold}G</span>
-                  <span style={{ color: '#cbd5e1' }}>💀 {hud.kills}</span>
+                <div style={{ display: 'flex', gap: 6, fontSize: 9, marginTop: 1 }}>
+                  <span style={{ color: '#facc15', fontWeight: 800 }}>🪙{hud.gold}</span>
+                  <span style={{ color: '#cbd5e1' }}>💀{hud.kills}</span>
                   {hud.invincibleTimer > 0 && (
                     <span style={{ color: '#facc15', fontWeight: 900 }}>★{hud.invincibleTimer.toFixed(0)}s</span>
                   )}
@@ -223,188 +223,180 @@ export const GameView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Lin Enyu Active Ultimate (compact in top bar) */}
               {hud.hasActiveUlt && (
                 <button
                   className={`mc-btn ${hud.ultCooldown <= 0 ? 'mc-btn-cyan' : ''}`}
                   disabled={hud.ultCooldown > 0}
                   onClick={() => engineRef.current?.triggerUltimate()}
-                  style={{ padding: '5px 8px', fontSize: 11, lineHeight: 1.2 }}
-                  title="空白鍵 Space 施放林恩宇大招：清除全場小怪"
+                  style={{ padding: '3px 6px', fontSize: 10, lineHeight: 1.15 }}
+                  title="點擊或按空白鍵施放林恩宇大招"
                 >
-                  {hud.ultCooldown <= 0 ? '😭 爆哭大招\n[Space]' : `😭 ${hud.ultCooldown.toFixed(1)}s`}
+                  {hud.ultCooldown <= 0 ? '😭大招' : `😭${hud.ultCooldown.toFixed(0)}s`}
                 </button>
               )}
             </div>
 
-            {/* Center: Stage Timer + 3-Min Wave Tier + Dino Bar */}
-            <div style={{ textAlign: 'center', minWidth: 165 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 6 }}>
+            {/* Center: Compact Timer + Season + Wave */}
+            <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4 }}>
                 <span
                   style={{
-                    fontSize: 20,
+                    fontSize: 15,
                     fontWeight: 900,
                     color: hud.dinoActive ? '#fca5a5' : '#f8fafc',
-                    letterSpacing: 1,
                   }}
                 >
                   {formatClock(hud.elapsedSeconds)}
                 </span>
-                <span style={{ fontSize: 11, color: '#94a3b8' }}>/ {formatClock(STAGE_DURATION_SECONDS)}</span>
+                <span style={{ fontSize: 10, color: '#94a3b8' }}>/{formatClock(STAGE_DURATION_SECONDS)}</span>
               </div>
-              <div style={{ fontSize: 11, color: hud.dinoActive ? '#f87171' : '#fde047', fontWeight: 800 }}>
+              <div style={{ fontSize: 10, color: hud.dinoActive ? '#f87171' : '#fde047', fontWeight: 800 }}>
                 {hud.dinoActive && !hud.dinoKilled
-                  ? `🦖 清場恐龍 HP: ${hud.dinoHp}`
-                  : `${stageDef.name.split('：')[1]}・${hud.waveName}`}
+                  ? `🦖恐龍 HP:${hud.dinoHp}`
+                  : `${
+                      hud.season === 'spring'
+                        ? '🌸春'
+                        : hud.season === 'summer'
+                        ? '☀️夏'
+                        : hud.season === 'autumn'
+                        ? '🍁秋'
+                        : '❄️冬'
+                    }・W${hud.waveTier}`}
               </div>
             </div>
 
-            {/* Right: Top 8 Weapon Slots + Top 3 Item Slots + Utility Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {/* 8 Weapon Slots (Compact Top Row, Click 2 to Fuse!) */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div style={{ fontSize: 10, color: selectedWeaponIdx !== null ? '#fde047' : '#94a3b8', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>武器 ({hud.weapons.length}/{MAX_WEAPON_SLOTS})</span>
-                  <span>{selectedWeaponIdx !== null ? '點亮起格融合!' : '點兩格融合'}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  {Array.from({ length: MAX_WEAPON_SLOTS }).map((_, i) => {
-                    const w = hud.weapons[i];
-                    const isSelected = selectedWeaponIdx === i;
-                    let canFuseWithSelected = false;
-                    let isSuperFuse = false;
-                    if (selectedWeaponIdx !== null && selectedWeaponIdx !== i && w && hud.weapons[selectedWeaponIdx]) {
-                      const check = canFuseWeapons(hud.weapons[selectedWeaponIdx], w);
-                      canFuseWithSelected = check.canFuse;
-                      isSuperFuse = Boolean(check.isSuper);
-                    }
+            {/* Right: Compact 6 Weapon Slots + Compact 3 Item Slots + Mini Controls */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+              {/* 6 Compact Clickable Weapon Slots */}
+              <div style={{ display: 'flex', gap: 3 }}>
+                {Array.from({ length: MAX_WEAPON_SLOTS }).map((_, i) => {
+                  const w = hud.weapons[i];
+                  const isSelected = selectedWeaponIdx === i;
+                  let canFuseWithSelected = false;
+                  let isSuperFuse = false;
+                  if (selectedWeaponIdx !== null && selectedWeaponIdx !== i && w && hud.weapons[selectedWeaponIdx]) {
+                    const check = canFuseWeapons(hud.weapons[selectedWeaponIdx], w);
+                    canFuseWithSelected = check.canFuse;
+                    isSuperFuse = Boolean(check.isSuper);
+                  }
 
-                    return (
-                      <div
-                        key={i}
-                        onClick={() => handleWeaponSlotClick(i)}
-                        className={canFuseWithSelected ? 'fuse-highlight' : ''}
-                        title={
-                          w
-                            ? `${WEAPONS[w.id].name} Lv.${w.level} [${WEAPONS[w.id].styleTag}]\n${WEAPONS[w.id].description}`
-                            : '空武器格'
-                        }
-                        style={{
-                          width: 38,
-                          height: 40,
-                          background: isSelected ? '#3b4d70' : '#151924',
-                          border: `2px solid ${
-                            isSelected
-                              ? '#38bdf8'
-                              : canFuseWithSelected
-                              ? '#facc15'
-                              : w && WEAPONS[w.id].isSuper
-                              ? '#eab308'
-                              : '#334155'
-                          }`,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: w ? 'pointer' : 'default',
-                          position: 'relative',
-                        }}
-                      >
-                        {w ? (
-                          <>
-                            <PixelPortrait kind="weapon" id={w.id} size={24} />
+                  return (
+                    <div
+                      key={i}
+                      onClick={() => handleWeaponSlotClick(i)}
+                      className={canFuseWithSelected ? 'fuse-highlight' : ''}
+                      title={
+                        w
+                          ? `${WEAPONS[w.id].name} Lv.${w.level} [${WEAPONS[w.id].styleTag}]\n${WEAPONS[w.id].description}`
+                          : '空武器格（最多6格，點選兩格可融合）'
+                      }
+                      style={{
+                        width: 30,
+                        height: 32,
+                        background: isSelected ? '#3b4d70' : '#151924',
+                        border: `2px solid ${
+                          isSelected
+                            ? '#38bdf8'
+                            : canFuseWithSelected
+                            ? '#facc15'
+                            : w && WEAPONS[w.id].isSuper
+                            ? '#eab308'
+                            : '#334155'
+                        }`,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: w ? 'pointer' : 'default',
+                        position: 'relative',
+                      }}
+                    >
+                      {w ? (
+                        <>
+                          <PixelPortrait kind="weapon" id={w.id} size={20} />
+                          <div
+                            style={{
+                              fontSize: 8,
+                              fontWeight: 900,
+                              color: w.level >= 10 ? '#facc15' : '#e2e8f0',
+                              lineHeight: 0.95,
+                            }}
+                          >
+                            L{w.level}
+                          </div>
+                          {canFuseWithSelected && (
                             <div
                               style={{
-                                fontSize: 9,
+                                position: 'absolute',
+                                bottom: -9,
+                                background: isSuperFuse ? '#ec4899' : '#eab308',
+                                color: '#111',
+                                fontSize: 7,
                                 fontWeight: 900,
-                                color: w.level >= 10 ? '#facc15' : '#e2e8f0',
-                                lineHeight: 1,
+                                padding: '0 2px',
+                                zIndex: 5,
                               }}
                             >
-                              L{w.level}
+                              {isSuperFuse ? '超武' : '融合'}
                             </div>
-                            {canFuseWithSelected && (
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  bottom: -11,
-                                  background: isSuperFuse ? '#ec4899' : '#eab308',
-                                  color: '#111',
-                                  fontSize: 8,
-                                  fontWeight: 900,
-                                  padding: '0 3px',
-                                  zIndex: 5,
-                                }}
-                              >
-                                {isSuperFuse ? '超武' : '融合'}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <span style={{ fontSize: 9, color: '#475569' }}>{i + 1}</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                          )}
+                        </>
+                      ) : (
+                        <span style={{ fontSize: 8, color: '#475569' }}>{i + 1}</span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* 3 Item Slots (Compact Top Row) */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div style={{ fontSize: 10, color: '#94a3b8' }}>道具 [1/2/3]</div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  {[0, 1, 2].map((i) => {
-                    const itemId = hud.items[i];
-                    return (
-                      <div
-                        key={i}
-                        onClick={() => engineRef.current?.useItemSlot(i)}
-                        title={itemId ? `${ITEMS[itemId].name}：${ITEMS[itemId].description}` : '空道具格（打怪隨機掉落）'}
-                        style={{
-                          width: 40,
-                          height: 40,
-                          background: '#151924',
-                          border: `2px solid ${itemId ? ITEMS[itemId].color : '#334155'}`,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: itemId ? 'pointer' : 'default',
-                          position: 'relative',
-                        }}
-                      >
-                        <span style={{ position: 'absolute', top: 1, left: 2, fontSize: 8, color: '#94a3b8' }}>
-                          {i + 1}
-                        </span>
-                        {itemId ? (
-                          <>
-                            <PixelPortrait kind="item" id={itemId} size={22} />
-                            <div style={{ fontSize: 8, color: '#f8fafc', fontWeight: 800, lineHeight: 1 }}>
-                              {ITEMS[itemId].shortName}
-                            </div>
-                          </>
-                        ) : (
-                          <span style={{ fontSize: 9, color: '#475569' }}>空</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+              {/* 3 Compact Clickable Item Slots */}
+              <div style={{ display: 'flex', gap: 3, borderLeft: '1px solid #334155', paddingLeft: 5 }}>
+                {[0, 1, 2].map((i) => {
+                  const itemId = hud.items[i];
+                  return (
+                    <div
+                      key={i}
+                      onClick={() => engineRef.current?.useItemSlot(i)}
+                      title={itemId ? `${ITEMS[itemId].name}：${ITEMS[itemId].description}` : '空道具格 [1/2/3]'}
+                      style={{
+                        width: 30,
+                        height: 32,
+                        background: '#151924',
+                        border: `2px solid ${itemId ? ITEMS[itemId].color : '#334155'}`,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: itemId ? 'pointer' : 'default',
+                        position: 'relative',
+                      }}
+                    >
+                      <span style={{ position: 'absolute', top: 0, left: 2, fontSize: 7, color: '#94a3b8' }}>
+                        {i + 1}
+                      </span>
+                      {itemId ? (
+                        <PixelPortrait kind="item" id={itemId} size={20} />
+                      ) : (
+                        <span style={{ fontSize: 8, color: '#475569' }}>空</span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Controls */}
-              <div style={{ display: 'flex', gap: 4 }}>
+              {/* Mini Controls */}
+              <div style={{ display: 'flex', gap: 3 }}>
                 <button
                   className="mc-btn"
-                  style={{ padding: '5px 8px', fontSize: 11 }}
+                  style={{ padding: '3px 6px', fontSize: 10 }}
                   onClick={() => engineRef.current?.toggleSpeed()}
-                  title="切換遊戲倍速"
+                  title="切換倍速"
                 >
-                  ⏩{hud.speedMult}x
+                  {hud.speedMult}x
                 </button>
                 <button
                   className="mc-btn"
-                  style={{ padding: '5px 8px', fontSize: 11 }}
+                  style={{ padding: '3px 6px', fontSize: 10 }}
                   onClick={() => {
                     const m = soundEngine.toggleMute();
                     setMuted(m);
@@ -415,28 +407,28 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn mc-btn-gold"
-                  style={{ padding: '5px 9px', fontSize: 11 }}
+                  style={{ padding: '3px 7px', fontSize: 10 }}
                   onClick={() => engineRef.current?.setPaused(!hud.paused)}
                 >
-                  ⏸ 暫停
+                  ⏸
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Center Banner Notification (below top bar) */}
+          {/* Center Banner Notification (below slim top bar) */}
           {hud.bannerMessage && (
             <div
               style={{
                 position: 'absolute',
-                top: 76,
+                top: 48,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                background: 'rgba(15, 23, 42, 0.92)',
-                border: '3px solid #facc15',
-                padding: '7px 18px',
+                background: 'rgba(15, 23, 42, 0.9)',
+                border: '2px solid #facc15',
+                padding: '5px 14px',
                 fontWeight: 900,
-                fontSize: 14,
+                fontSize: 13,
                 color: '#fef08a',
                 pointerEvents: 'none',
                 textAlign: 'center',

@@ -384,6 +384,10 @@ function drawDinosaurSprite(
 
 export type ObstacleKind =
   | 'oak_tree'
+  | 'sakura_tree'
+  | 'autumn_tree'
+  | 'snow_pine'
+  | 'ice_pillar'
   | 'cobble_rock'
   | 'wood_ruin'
   | 'obsidian_pillar'
@@ -401,20 +405,49 @@ export function drawObstacleSprite(
   h: number
 ) {
   ctx.save();
-  // Drop shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.fillRect(x + 5, y + 7, w, h);
 
   switch (kind) {
     case 'oak_tree':
-      // Dark outline + Minecraft bushy oak canopy + wood trunk hint
       px(ctx, x, y, w, h, '#143312');
       px(ctx, x + 3, y + 3, w - 6, h - 6, '#2d6a27');
       px(ctx, x + 8, y + 8, w - 16, h - 16, '#3f8f34');
       px(ctx, x + 12, y + 10, 10, 10, '#58b347');
-      px(ctx, x + w - 20, y + h - 18, 10, 8, '#1e4d1a');
-      // Wood trunk peeking at bottom
       px(ctx, x + w * 0.36, y + h - 6, w * 0.28, 8, '#6b4226');
+      break;
+    case 'sakura_tree':
+      // Spring pink cherry blossom tree!
+      px(ctx, x, y, w, h, '#831843');
+      px(ctx, x + 3, y + 3, w - 6, h - 6, '#f472b6');
+      px(ctx, x + 8, y + 8, w - 16, h - 16, '#f9a8d4');
+      px(ctx, x + 10, y + 10, 10, 10, '#fce7f3');
+      px(ctx, x + w - 22, y + h - 22, 10, 10, '#ec4899');
+      px(ctx, x + w * 0.36, y + h - 6, w * 0.28, 8, '#5c3a21');
+      break;
+    case 'autumn_tree':
+      // Autumn maple crimson & golden canopy!
+      px(ctx, x, y, w, h, '#7c2d12');
+      px(ctx, x + 3, y + 3, w - 6, h - 6, '#ea580c');
+      px(ctx, x + 8, y + 8, w - 16, h - 16, '#f59e0b');
+      px(ctx, x + 10, y + 12, 12, 10, '#dc2626');
+      px(ctx, x + w - 22, y + 12, 10, 10, '#fde047');
+      px(ctx, x + w * 0.36, y + h - 6, w * 0.28, 8, '#451a03');
+      break;
+    case 'snow_pine':
+      // Winter snow-capped pine tree!
+      px(ctx, x, y, w, h, '#0f2922');
+      px(ctx, x + 3, y + 3, w - 6, h - 6, '#1e4d3b');
+      px(ctx, x + 6, y + 6, w - 12, h * 0.52, '#e2e8f0');
+      px(ctx, x + 10, y + 10, w - 20, h * 0.32, '#ffffff');
+      px(ctx, x + w * 0.36, y + h - 6, w * 0.28, 8, '#4a2e1b');
+      break;
+    case 'ice_pillar':
+      // Winter translucent glacier crystal block!
+      px(ctx, x, y, w, h, '#0369a1');
+      px(ctx, x + 3, y + 3, w - 6, h - 6, '#38bdf8');
+      px(ctx, x + 7, y + 7, w - 14, h - 14, '#7dd3fc');
+      px(ctx, x + 10, y + 10, w * 0.35, h * 0.35, '#e0f2fe');
       break;
     case 'cobble_rock':
       px(ctx, x, y, w, h, '#1f2937');
@@ -453,7 +486,6 @@ export function drawObstacleSprite(
       px(ctx, x, y, w, h, '#09090b');
       px(ctx, x + 3, y + 3, w - 6, h - 6, '#18181b');
       px(ctx, x + 8, y + 8, w - 16, h - 16, '#27272a');
-      // Glowing End Crystal on top
       px(ctx, x + w * 0.32, y + h * 0.32, w * 0.36, h * 0.36, '#e879f9');
       px(ctx, x + w * 0.4, y + h * 0.4, w * 0.2, h * 0.2, '#ffffff');
       break;
@@ -467,6 +499,7 @@ export function drawObstacleSprite(
   ctx.restore();
 }
 
+// Detailed realistic weapon icon renderer (distinct silhouettes, metallic sheen, hilts, gems, blades!)
 export function drawWeaponIcon(
   ctx: CanvasRenderingContext2D,
   weaponId: WeaponId,
@@ -476,96 +509,604 @@ export function drawWeaponIcon(
 ) {
   const def = WEAPONS[weaponId];
   if (!def) return;
-  const s = size / 12;
-  const ox = x - size / 2;
-  const oy = y - size / 2;
+  const r = size * 0.46;
 
   ctx.save();
+  ctx.translate(x, y);
+
   if (def.isSuper) {
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
-    ctx.fillRect(ox, oy, size, size);
+    const grad = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 1.1);
+    grad.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
+    grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.05, 0, Math.PI * 2);
+    ctx.fill();
   }
 
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
   switch (def.iconShape) {
-    case 'sword':
-      px(ctx, ox + 2 * s, oy + 8.5 * s, 2.5 * s, 2.5 * s, '#78350f');
-      px(ctx, ox + 3.5 * s, oy + 7 * s, 3 * s, 1.5 * s, '#fbbf24');
-      px(ctx, ox + 5 * s, oy + 5 * s, 2.5 * s, 2.5 * s, def.color);
-      px(ctx, ox + 7 * s, oy + 3 * s, 2.5 * s, 2.5 * s, def.color);
-      px(ctx, ox + 8.5 * s, oy + 1.5 * s, 2.5 * s, 2.5 * s, def.accentColor);
+    case 'sword': {
+      ctx.rotate(-Math.PI / 4);
+      // Tapered steel/diamond blade with fuller highlight
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(1.2, size * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.05);
+      ctx.lineTo(r * 0.24, -r * 0.55);
+      ctx.lineTo(r * 0.2, r * 0.35);
+      ctx.lineTo(-r * 0.2, r * 0.35);
+      ctx.lineTo(-r * 0.24, -r * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Center metallic glint
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = Math.max(1, size * 0.06);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.85);
+      ctx.lineTo(0, r * 0.25);
+      ctx.stroke();
+      // Golden crossguard
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-r * 0.46, r * 0.3, r * 0.92, r * 0.18);
+      // Leather grip & pommel
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(-r * 0.11, r * 0.48, r * 0.22, r * 0.42);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, r * 0.94, r * 0.15, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'staff':
-      px(ctx, ox + 5 * s, oy + 5 * s, 2 * s, 6.5 * s, '#78350f');
-      px(ctx, ox + 3 * s, oy + 1.5 * s, 6 * s, 5 * s, def.color);
-      px(ctx, ox + 4.5 * s, oy + 2.5 * s, 3 * s, 3 * s, def.accentColor);
+    }
+    case 'staff': {
+      ctx.rotate(-Math.PI / 5);
+      // Carved wooden staff shaft
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = Math.max(2, size * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.25);
+      ctx.lineTo(0, r * 0.95);
+      ctx.stroke();
+      // Ornate prongs holding glowing orb
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = Math.max(1.4, size * 0.07);
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.52, r * 0.42, 0.25, Math.PI - 0.25);
+      ctx.stroke();
+      // Glowing elemental crystal orb
+      const orbG = ctx.createRadialGradient(-r * 0.1, -r * 0.6, r * 0.05, 0, -r * 0.55, r * 0.38);
+      orbG.addColorStop(0, '#ffffff');
+      orbG.addColorStop(0.4, def.accentColor);
+      orbG.addColorStop(1, def.color);
+      ctx.fillStyle = orbG;
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.55, r * 0.35, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'bow':
-      px(ctx, ox + 3 * s, oy + 2 * s, 2 * s, 8 * s, def.color);
-      px(ctx, ox + 5 * s, oy + 1.5 * s, 3 * s, 2 * s, def.accentColor);
-      px(ctx, ox + 5 * s, oy + 8.5 * s, 3 * s, 2 * s, def.accentColor);
-      px(ctx, ox + 7.5 * s, oy + 3.5 * s, 1.2 * s, 5 * s, '#e2e8f0');
-      px(ctx, ox + 4 * s, oy + 5.2 * s, 6.5 * s, 1.5 * s, def.accentColor);
+    }
+    case 'bow': {
+      // Curved recurve bow limbs
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(2, size * 0.11);
+      ctx.beginPath();
+      ctx.arc(-r * 0.15, 0, r * 0.78, -Math.PI * 0.44, Math.PI * 0.44);
+      ctx.stroke();
+      // Taut bowstring
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = Math.max(1, size * 0.04);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.05, -r * 0.75);
+      ctx.lineTo(-r * 0.38, 0);
+      ctx.lineTo(r * 0.05, r * 0.75);
+      ctx.stroke();
+      // Nocked arrow with arrowhead & fletching
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = Math.max(1.5, size * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, 0);
+      ctx.lineTo(r * 0.88, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.0, 0);
+      ctx.lineTo(r * 0.65, -r * 0.22);
+      ctx.lineTo(r * 0.65, r * 0.22);
+      ctx.closePath();
+      ctx.fill();
       break;
-    case 'laser':
-      px(ctx, ox + 1.5 * s, oy + 4 * s, 5 * s, 4 * s, '#475569');
-      px(ctx, ox + 6 * s, oy + 4.5 * s, 5 * s, 3 * s, def.color);
-      px(ctx, ox + 7 * s, oy + 5.2 * s, 3.5 * s, 1.6 * s, def.accentColor);
+    }
+    case 'laser': {
+      ctx.rotate(-Math.PI / 8);
+      // Heavy sci-fi barrel body
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(-r * 0.85, -r * 0.32, r * 1.15, r * 0.55);
+      ctx.strokeRect(-r * 0.85, -r * 0.32, r * 1.15, r * 0.55);
+      // Glowing energy coils & emitter muzzle
+      ctx.fillStyle = def.color;
+      ctx.fillRect(r * 0.2, -r * 0.24, r * 0.65, r * 0.38);
+      ctx.fillStyle = def.accentColor;
+      ctx.fillRect(-r * 0.45, -r * 0.18, r * 0.45, r * 0.24);
+      // Pistol grip
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-r * 0.65, r * 0.22, r * 0.32, r * 0.5);
       break;
-    case 'tnt':
-      px(ctx, ox + 2 * s, oy + 2 * s, 8 * s, 8 * s, def.color);
-      px(ctx, ox + 2 * s, oy + 4.5 * s, 8 * s, 3 * s, '#f8fafc');
-      px(ctx, ox + 3.5 * s, oy + 5.3 * s, 5 * s, 1.4 * s, '#111827');
+    }
+    case 'tnt': {
+      // Bundled red dynamite sticks + white band + lit sparking fuse!
+      for (const ox of [-r * 0.42, 0, r * 0.42]) {
+        ctx.fillStyle = def.color;
+        ctx.strokeStyle = '#7f1d1d';
+        ctx.lineWidth = 1;
+        ctx.fillRect(ox - r * 0.2, -r * 0.55, r * 0.4, r * 1.25);
+        ctx.strokeRect(ox - r * 0.2, -r * 0.55, r * 0.4, r * 1.25);
+      }
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-r * 0.64, -r * 0.14, r * 1.28, r * 0.38);
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(-r * 0.45, -r * 0.02, r * 0.9, r * 0.14);
+      // Curved fuse + spark
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.55);
+      ctx.quadraticCurveTo(r * 0.2, -r * 0.95, r * 0.55, -r * 0.82);
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(r * 0.58, -r * 0.82, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'creeper':
-      px(ctx, ox + 2 * s, oy + 2 * s, 8 * s, 8 * s, def.color);
-      px(ctx, ox + 3.5 * s, oy + 3.5 * s, 1.8 * s, 1.8 * s, '#111');
-      px(ctx, ox + 6.7 * s, oy + 3.5 * s, 1.8 * s, 1.8 * s, '#111');
-      px(ctx, ox + 5 * s, oy + 5.5 * s, 2 * s, 2.5 * s, '#111');
+    }
+    case 'creeper': {
+      // Armored energy shield emblem with creeper core
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#052e16';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.92);
+      ctx.lineTo(r * 0.82, -r * 0.52);
+      ctx.lineTo(r * 0.65, r * 0.45);
+      ctx.lineTo(0, r * 0.95);
+      ctx.lineTo(-r * 0.65, r * 0.45);
+      ctx.lineTo(-r * 0.82, -r * 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Creeper face inside shield
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-r * 0.36, -r * 0.3, r * 0.24, r * 0.24);
+      ctx.fillRect(r * 0.12, -r * 0.3, r * 0.24, r * 0.24);
+      ctx.fillRect(-r * 0.15, -r * 0.05, r * 0.3, r * 0.42);
       break;
-    case 'anvil':
-      px(ctx, ox + 1.5 * s, oy + 2.5 * s, 9 * s, 3.5 * s, def.color);
-      px(ctx, ox + 4 * s, oy + 6 * s, 4 * s, 2 * s, def.accentColor);
-      px(ctx, ox + 2 * s, oy + 8 * s, 8 * s, 2.5 * s, def.color);
+    }
+    case 'anvil': {
+      // True blacksmith iron anvil silhouette!
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, -r * 0.48);
+      ctx.lineTo(r * 0.88, -r * 0.48);
+      ctx.lineTo(r * 0.72, -r * 0.02);
+      ctx.lineTo(r * 0.34, r * 0.08);
+      ctx.lineTo(r * 0.48, r * 0.52);
+      ctx.lineTo(r * 0.78, r * 0.78);
+      ctx.lineTo(-r * 0.78, r * 0.78);
+      ctx.lineTo(-r * 0.48, r * 0.52);
+      ctx.lineTo(-r * 0.34, r * 0.08);
+      ctx.lineTo(-r * 0.6, -r * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.accentColor;
+      ctx.fillRect(-r * 0.65, -r * 0.42, r * 1.35, r * 0.16);
       break;
-    case 'boomerang':
-      px(ctx, ox + 2 * s, oy + 2 * s, 8 * s, 2.5 * s, def.color);
-      px(ctx, ox + 7.5 * s, oy + 2 * s, 2.5 * s, 8 * s, def.color);
-      px(ctx, ox + 7.5 * s, oy + 2 * s, 2.5 * s, 2.5 * s, def.accentColor);
+    }
+    case 'boomerang': {
+      // Sleek curved crescent glaive
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.82, -r * 0.68);
+      ctx.quadraticCurveTo(r * 0.92, -r * 0.88, r * 0.68, r * 0.85);
+      ctx.quadraticCurveTo(r * 0.25, -r * 0.15, -r * 0.82, -r * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, -r * 0.55);
+      ctx.quadraticCurveTo(r * 0.55, -r * 0.58, r * 0.52, r * 0.48);
+      ctx.stroke();
       break;
-    case 'trident':
-      px(ctx, ox + 5.2 * s, oy + 4 * s, 1.8 * s, 7 * s, def.color);
-      px(ctx, ox + 2.5 * s, oy + 1.5 * s, 1.5 * s, 4 * s, def.accentColor);
-      px(ctx, ox + 5.2 * s, oy + 1 * s, 1.8 * s, 4.5 * s, def.accentColor);
-      px(ctx, ox + 8 * s, oy + 1.5 * s, 1.5 * s, 4 * s, def.accentColor);
-      px(ctx, ox + 2.5 * s, oy + 4.5 * s, 7 * s, 1.5 * s, def.color);
+    }
+    case 'trident': {
+      ctx.rotate(-Math.PI / 4);
+      // Polearm shaft
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(2, size * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.95);
+      ctx.lineTo(0, r * 0.95);
+      ctx.stroke();
+      // Curved 3-pronged ocean trident head
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = Math.max(1.8, size * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.48, -r * 0.78);
+      ctx.quadraticCurveTo(-r * 0.45, -r * 0.22, 0, -r * 0.22);
+      ctx.quadraticCurveTo(r * 0.45, -r * 0.22, r * 0.48, -r * 0.78);
+      ctx.stroke();
+      // Center spear tip
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.05);
+      ctx.lineTo(r * 0.18, -r * 0.65);
+      ctx.lineTo(-r * 0.18, -r * 0.65);
+      ctx.closePath();
+      ctx.fill();
       break;
-    case 'scythe':
-      px(ctx, ox + 3 * s, oy + 3 * s, 1.8 * s, 8 * s, '#78350f');
-      px(ctx, ox + 3 * s, oy + 2 * s, 7.5 * s, 2.2 * s, def.color);
-      px(ctx, ox + 8 * s, oy + 4 * s, 2.5 * s, 3 * s, def.accentColor);
+    }
+    case 'scythe': {
+      // Grim reaper long shaft + wicked curved crescent blade!
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = Math.max(2, size * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, r * 0.9);
+      ctx.lineTo(r * 0.15, -r * 0.75);
+      ctx.stroke();
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.12, -r * 0.8);
+      ctx.quadraticCurveTo(r * 1.05, -r * 0.6, r * 0.78, r * 0.35);
+      ctx.quadraticCurveTo(r * 0.55, -r * 0.3, -r * 0.12, -r * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.2, -r * 0.72);
+      ctx.quadraticCurveTo(r * 0.92, -r * 0.48, r * 0.74, r * 0.2);
+      ctx.stroke();
       break;
-    case 'turret':
-      px(ctx, ox + 2 * s, oy + 6.5 * s, 8 * s, 4 * s, '#334155');
-      px(ctx, ox + 3 * s, oy + 2.5 * s, 6 * s, 5 * s, def.color);
-      px(ctx, ox + 8 * s, oy + 3.5 * s, 3 * s, 2.5 * s, def.accentColor);
+    }
+    case 'turret': {
+      // Twin-barrel mechanical rotary cannon!
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, r * 0.25, r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = def.color;
+      ctx.fillRect(-r * 0.15, -r * 0.42, r * 1.0, r * 0.26);
+      ctx.fillRect(-r * 0.15, -r * 0.04, r * 1.0, r * 0.26);
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, r * 0.25, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'potion':
-      px(ctx, ox + 4.5 * s, oy + 1.5 * s, 3 * s, 2.5 * s, '#94a3b8');
-      px(ctx, ox + 2.5 * s, oy + 4 * s, 7 * s, 6.5 * s, def.color);
-      px(ctx, ox + 4 * s, oy + 5.5 * s, 4 * s, 3.5 * s, def.accentColor);
+    }
+    case 'potion': {
+      // Round glass alchemist flask with cork & glowing bubbling potion!
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-r * 0.2, -r * 0.92, r * 0.4, r * 0.28);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-r * 0.26, -r * 0.68, r * 0.52, r * 0.3);
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.22, r * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Bubbles & glass reflection
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, r * 0.12, r * 0.18, 0, Math.PI * 2);
+      ctx.arc(r * 0.22, r * 0.32, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'slime':
-      px(ctx, ox + 2 * s, oy + 2.5 * s, 8 * s, 8 * s, def.color);
-      px(ctx, ox + 3.5 * s, oy + 4 * s, 5 * s, 5 * s, def.accentColor);
-      px(ctx, ox + 4 * s, oy + 5 * s, 1.4 * s, 1.4 * s, '#111');
-      px(ctx, ox + 6.8 * s, oy + 5 * s, 1.4 * s, 1.4 * s, '#111');
+    }
+    case 'slime': {
+      // Glossy bouncy slime dome with cute eyes & sheen!
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.2, r * 0.72, Math.PI, 0);
+      ctx.quadraticCurveTo(r * 0.72, r * 0.78, 0, r * 0.78);
+      ctx.quadraticCurveTo(-r * 0.72, r * 0.78, -r * 0.72, r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.26, -r * 0.1, r * 0.2, r * 0.1, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(-r * 0.24, r * 0.22, r * 0.1, 0, Math.PI * 2);
+      ctx.arc(r * 0.24, r * 0.22, r * 0.1, 0, Math.PI * 2);
+      ctx.fill();
       break;
-    case 'crystal':
-      px(ctx, ox + 5 * s, oy + 1 * s, 2.5 * s, 10 * s, def.color);
-      px(ctx, ox + 3 * s, oy + 3 * s, 6.5 * s, 6 * s, def.color);
-      px(ctx, ox + 4.5 * s, oy + 3.5 * s, 3 * s, 5 * s, def.accentColor);
+    }
+    case 'crystal': {
+      // Faceted glowing amethyst crystal cluster!
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#3b0764';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.98);
+      ctx.lineTo(r * 0.56, -r * 0.18);
+      ctx.lineTo(r * 0.34, r * 0.85);
+      ctx.lineTo(-r * 0.34, r * 0.85);
+      ctx.lineTo(-r * 0.56, -r * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Bright inner facet
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.76);
+      ctx.lineTo(r * 0.24, -r * 0.12);
+      ctx.lineTo(0, r * 0.55);
+      ctx.lineTo(-r * 0.24, -r * 0.12);
+      ctx.closePath();
+      ctx.fill();
       break;
+    }
   }
+  ctx.restore();
+}
+
+// Detailed realistic in-world projectile renderer (no more plain squares!)
+export function drawRealisticProjectile(
+  ctx: CanvasRenderingContext2D,
+  p: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    color: string;
+    accentColor: string;
+    life: number;
+    maxLife: number;
+    kind: string;
+    angle?: number;
+    width?: number;
+    height?: number;
+    endX?: number;
+    endY?: number;
+    targetX?: number;
+    targetY?: number;
+    explodeRadius?: number;
+  }
+) {
+  ctx.save();
+  const alpha = Math.max(0.15, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+
+  if ((p.kind === 'laser' || p.kind === 'lightning') && p.endX !== undefined && p.endY !== undefined) {
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = p.radius;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    if (p.kind === 'lightning') {
+      const midY = (p.y + p.endY) / 2;
+      ctx.lineTo(p.x + (Math.random() - 0.5) * 36, midY - 40);
+      ctx.lineTo(p.x + (Math.random() - 0.5) * 36, midY + 40);
+    }
+    ctx.lineTo(p.endX, p.endY);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2.5, p.radius * 0.35);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (p.kind === 'whip' && p.width && p.height) {
+    // Realistic curved crescent sword energy wave!
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y);
+    const dir = p.vx >= 0 ? 1 : -1;
+    ctx.scale(dir, 1);
+    const hw = p.width / 2;
+    const hh = p.height / 2;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.moveTo(-hw, 0);
+    ctx.quadraticCurveTo(0, -hh * 1.35, hw, 0);
+    ctx.quadraticCurveTo(0, hh * 0.55, -hw, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.85, -hh * 0.1);
+    ctx.quadraticCurveTo(0, -hh * 1.15, hw * 0.92, 0);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (p.kind === 'slash') {
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * 0.88, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (p.kind === 'anvil' || p.kind === 'meteor') {
+    if (p.targetX !== undefined && p.targetY !== undefined) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+      ctx.beginPath();
+      ctx.arc(p.targetX, p.targetY, p.explodeRadius ?? 60, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.translate(p.x, p.y);
+    const r = p.radius;
+    if (p.kind === 'anvil') {
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r, -r * 0.55);
+      ctx.lineTo(r * 0.95, -r * 0.55);
+      ctx.lineTo(r * 0.72, 0);
+      ctx.lineTo(r * 0.38, r * 0.18);
+      ctx.lineTo(r * 0.8, r * 0.75);
+      ctx.lineTo(-r * 0.8, r * 0.75);
+      ctx.lineTo(-r * 0.38, r * 0.18);
+      ctx.lineTo(-r * 0.65, -r * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Jagged flaming meteor rock!
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.accentColor;
+      ctx.beginPath();
+      ctx.arc(-r * 0.2, -r * 0.2, r * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Oriented / Spinning weapons
+  ctx.translate(p.x, p.y);
+  const velAng = Math.atan2(p.vy, p.vx);
+  const r = p.radius;
+
+  if (p.kind === 'arrow') {
+    ctx.rotate(velAng);
+    // Sleek arrow shaft + fletching + sharp arrowhead
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-r * 2.1, 0);
+    ctx.lineTo(r * 1.3, 0);
+    ctx.stroke();
+    // Fletching feathers
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 2.0, -r * 0.55);
+    ctx.lineTo(-r * 1.3, 0);
+    ctx.lineTo(-r * 2.0, r * 0.55);
+    ctx.stroke();
+    // Pointed tip
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(r * 1.9, 0);
+    ctx.lineTo(r * 0.8, -r * 0.6);
+    ctx.lineTo(r * 0.8, r * 0.6);
+    ctx.closePath();
+    ctx.fill();
+  } else if (p.kind === 'fireball') {
+    // Blazing comet orb with corona
+    const grad = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r * 1.35);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, p.accentColor);
+    grad.addColorStop(1, p.color);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'tnt') {
+    ctx.rotate((Date.now() / 110) % (Math.PI * 2));
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#450a0a';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-r, -r * 0.28, r * 2, r * 0.56);
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(-r * 0.55, -r * 0.1, r * 1.1, r * 0.2);
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(r * 0.4, -r * 1.15, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'scythe' || p.kind === 'boomerang') {
+    ctx.rotate(p.angle ?? (Date.now() / 65) % (Math.PI * 2));
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.15, -Math.PI * 0.75, Math.PI * 0.35);
+    ctx.quadraticCurveTo(0, 0, Math.cos(-Math.PI * 0.75) * r * 1.15, Math.sin(-Math.PI * 0.75) * r * 1.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.0, -Math.PI * 0.65, Math.PI * 0.28);
+    ctx.stroke();
+  } else if (p.kind === 'missile') {
+    ctx.rotate(velAng);
+    // Finned homing crystal missile!
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.5, 0);
+    ctx.lineTo(0, -r * 0.75);
+    ctx.lineTo(-r * 1.25, -r * 0.45);
+    ctx.lineTo(-r * 0.85, 0);
+    ctx.lineTo(-r * 1.25, r * 0.45);
+    ctx.lineTo(0, r * 0.75);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = p.accentColor;
+    ctx.beginPath();
+    ctx.arc(r * 0.2, 0, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'slime_ball') {
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = p.accentColor;
+    ctx.beginPath();
+    ctx.arc(-r * 0.3, -r * 0.3, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 

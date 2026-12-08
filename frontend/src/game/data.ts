@@ -12,7 +12,7 @@ import {
 } from './types';
 
 export const STAGE_DURATION_SECONDS = 15 * 60; // 15 minutes = 900 seconds
-export const MAX_WEAPON_SLOTS = 8;
+export const MAX_WEAPON_SLOTS = 6;
 export const MAX_WEAPON_LEVEL = 10;
 export const MAX_ITEM_SLOTS = 3;
 

@@ -152,6 +152,8 @@ export interface LevelUpChoice {
   goldAmount?: number;
 }
 
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -164,6 +166,7 @@ export interface HudSnapshot {
   stageDuration: number; // 900s = 15 minutes
   waveTier: number; // 1 to 5 (upgrades every 3 minutes)
   waveName: string;
+  season: Season;
   stageCleared: boolean;
   dinoActive: boolean;
   dinoHp: number;
@@ -188,6 +191,7 @@ export interface HudSnapshot {
 
 export interface SerializableMidRunState {
   version: number;
+  worldSeed?: number;
   stageId: number;
   characterId: CharacterId;
   partnerId: CharacterId;
