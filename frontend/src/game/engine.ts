@@ -4147,45 +4147,122 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // 6. Pickups
+    // 6. Pickups (High-contrast distinct silhouettes so XP & Gold NEVER blend into map terrain!)
     for (const p of this.pickups) {
       if (Math.abs(p.x - this.playerX) > w * 0.65 || Math.abs(p.y - this.playerY) > h * 0.65) continue;
-      const bob = Math.sin(nowSec * 4 + p.bobOffset) * 2.5;
+      const bob = Math.sin(nowSec * 3.6 + p.bobOffset) * 2.5;
+      const py = p.y + bob;
+
       if (p.kind === 'xp') {
-        ctx.fillStyle = '#065f46';
-        ctx.fillRect(p.x - 5, p.y - 5 + bob, 10, 10);
-        ctx.fillStyle = '#34d399';
-        ctx.fillRect(p.x - 3, p.y - 3 + bob, 6, 6);
+        // Faceted Diamond XP Crystal (Bright Cyan-Blue, or Violet-Blue for big XP gems) with dark outline & shadow
+        const isBig = p.value >= 20;
+        const rx = isBig ? 7.5 : 5.5;
+        const ry = isBig ? 9.5 : 7.5;
+
+        // Ground shadow
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 8, rx * 0.85, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft outer glow halo
+        ctx.fillStyle = isBig ? 'rgba(192, 132, 252, 0.28)' : 'rgba(56, 189, 248, 0.26)';
+        ctx.beginPath();
+        ctx.arc(p.x, py, ry + 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Diamond gem body with bold dark outline
+        ctx.fillStyle = isBig ? '#a855f7' : '#0ea5e9';
+        ctx.strokeStyle = '#020617';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, py - ry);
+        ctx.lineTo(p.x + rx, py);
+        ctx.lineTo(p.x, py + ry);
+        ctx.lineTo(p.x - rx, py);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Bright crystalline inner facet & white specular glint
+        ctx.fillStyle = isBig ? '#f0abfc' : '#bae6fd';
+        ctx.beginPath();
+        ctx.moveTo(p.x, py - ry * 0.65);
+        ctx.lineTo(p.x + rx * 0.45, py - ry * 0.05);
+        ctx.lineTo(p.x, py + ry * 0.25);
+        ctx.lineTo(p.x - rx * 0.45, py - ry * 0.05);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(p.x - 1.5, py - ry * 0.55, 2.5, 2.5);
       } else if (p.kind === 'gold') {
+        // Round Stamped "$" Gold Coin with bold dark outline, shadow & warm shine!
+        const r = p.value >= 20 ? 9.5 : 8;
+
+        // Ground shadow
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 8, r * 0.85, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer coin rim & dark border
+        ctx.fillStyle = '#f59e0b';
+        ctx.strokeStyle = '#0c0a09';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(p.x, py, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner bright gold face
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(p.x, py, r - 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp embossed "$" symbol
         ctx.fillStyle = '#92400e';
-        ctx.fillRect(p.x - 6, p.y - 6 + bob, 12, 12);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(p.x - 4, p.y - 4 + bob, 8, 8);
+        ctx.font = `900 ${r >= 9 ? 11 : 10}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('$', p.x, py + 0.5);
+
+        // White coin sheen highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillRect(p.x - r * 0.5, py - r * 0.55, 2.5, 2.5);
       } else if (p.kind === 'weapon_chest') {
         // Glowing Vampire Survivors Golden Weapon Chest!
         const pulse = 20 + Math.sin(nowSec * 4.5) * 3;
         ctx.save();
         ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
         ctx.beginPath();
-        ctx.arc(p.x, p.y + bob, pulse, 0, Math.PI * 2);
+        ctx.arc(p.x, py, pulse, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#78350f';
-        ctx.fillRect(p.x - 14, p.y - 11 + bob, 28, 22);
+        ctx.fillRect(p.x - 14, py - 11, 28, 22);
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(p.x - 14, p.y - 3 + bob, 28, 5);
-        ctx.fillRect(p.x - 3, p.y - 5 + bob, 6, 9);
+        ctx.fillRect(p.x - 14, py - 3, 28, 5);
+        ctx.fillRect(p.x - 3, py - 5, 6, 9);
         ctx.strokeStyle = '#fef08a';
         ctx.lineWidth = 2;
-        ctx.strokeRect(p.x - 14, p.y - 11 + bob, 28, 22);
+        ctx.strokeRect(p.x - 14, py - 11, 28, 22);
         ctx.font = 'bold 10px monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fef08a';
-        ctx.fillText('🎁武器寶箱', p.x, p.y - 16 + bob);
+        ctx.fillText('🎁武器寶箱', p.x, py - 16);
         ctx.restore();
       } else if (p.kind === 'item' && p.itemId) {
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.fillRect(p.x - 14, p.y - 14 + bob, 28, 28);
-        drawItemIcon(ctx, p.itemId, p.x, p.y + bob, 22);
+        // High-contrast glowing circular medallion behind rare item drops
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, py, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawItemIcon(ctx, p.itemId, p.x, py, 22);
+        ctx.restore();
       }
     }
 
