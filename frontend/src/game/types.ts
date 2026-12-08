@@ -1,4 +1,13 @@
-export type CharacterId = 'lin_dad' | 'lin_salmon' | 'lin_enyu';
+export type CharacterId =
+  | 'lin_dad'
+  | 'lin_salmon'
+  | 'lin_enyu'
+  | 'lin_mom'
+  | 'uncle_rourou'
+  | 'uncle_ashe'
+  | 'uncle_alin'
+  | 'uncle_jianda'
+  | 'uncle_lanzai';
 
 export type WeaponId = string;
 

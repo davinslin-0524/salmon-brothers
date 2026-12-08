@@ -473,14 +473,15 @@ export const GameView: React.FC<Props> = ({
                 zIndex: 20,
               }}
             >
-              <div className="mc-panel" style={{ maxWidth: 820, width: '100%', padding: 24 }}>
+              <div className="mc-panel" style={{ maxWidth: 920, width: '100%', padding: 22 }}>
                 <h2 style={{ margin: 0, textAlign: 'center', color: '#facc15', fontSize: 22 }}>
-                  {hud.levelUpTitle || `⬆ 升級！Lv.${hud.level}（血量 +1♥）— 武器 3 選 1`}
+                  {hud.levelUpTitle ||
+                    `⬆ 升級！Lv.${hud.level}（血量 +1♥）— 武器 ${hud.levelUpChoices.length} 選 1`}
                 </h2>
                 <div style={{ textAlign: 'center', fontSize: 13, color: '#94a3b8', marginTop: 6, marginBottom: 18 }}>
                   {actualCharId === 'lin_salmon'
-                    ? '✨ 林鮭魚被動發動：所有拿到的武器自動 +1 級！'
-                    : '選取新武器放入上方武器格，點選上方兩把武器即可兩兩融合升級或合成超武！'}
+                    ? '✨ 林鮭魚被動發動：武器選擇多 1 個選項（4 選 1）！'
+                    : '選取新武器放入上方武器格（最多 6 格），點選上方兩把武器即可兩兩融合升級或合成超武！'}
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>

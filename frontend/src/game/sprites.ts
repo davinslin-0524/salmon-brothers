@@ -50,8 +50,11 @@ export function drawCharacterSprite(
   const ox = -size / 2;
   const oy = -size / 2;
 
+  const isChubby = charId === 'uncle_lanzai' || charId === 'uncle_rourou';
+  const torsoExtra = charId === 'uncle_lanzai' ? 2.2 * s : charId === 'uncle_rourou' ? 1 * s : 0;
+
   // Outline block
-  px(ctx, ox + 2 * s, oy + 0 * s, 12 * s, 16 * s, '#18181b');
+  px(ctx, ox + 2 * s - torsoExtra / 2, oy + 0 * s, 12 * s + torsoExtra, 16 * s, '#18181b');
 
   // Legs (animated)
   const legShift = Math.sin(walkPhase) * s * 1.5;
@@ -59,55 +62,108 @@ export function drawCharacterSprite(
   px(ctx, ox + 8.5 * s, oy + 12 * s - legShift * 0.5, 3.5 * s, 3.5 * s, '#253042');
 
   // Torso (Minecraft blocky shirt)
-  px(ctx, ox + 3 * s, oy + 7 * s, 10 * s, 5.5 * s, opts?.hurtFlash ? '#ffffff' : def.primaryColor);
-  // Shirt detail
+  px(
+    ctx,
+    ox + 3 * s - torsoExtra / 2,
+    oy + 7 * s,
+    10 * s + torsoExtra,
+    5.5 * s,
+    opts?.hurtFlash ? '#ffffff' : def.primaryColor
+  );
+
+  // Shirt detail per character
   if (charId === 'lin_dad') {
-    // Dad's tie & collar
     px(ctx, ox + 7 * s, oy + 7 * s, 2 * s, 4.5 * s, '#e53935');
     px(ctx, ox + 6 * s, oy + 7 * s, 4 * s, 1.2 * s, '#f8fafc');
   } else if (charId === 'lin_salmon') {
-    // Salmon emblem on hoodie
     px(ctx, ox + 5.5 * s, oy + 8.5 * s, 5 * s, 2.5 * s, def.accentColor);
     px(ctx, ox + 9.5 * s, oy + 9 * s, 1 * s, 1 * s, '#18181b');
-  } else {
-    // Enyu overalls straps
+  } else if (charId === 'lin_enyu') {
     px(ctx, ox + 4 * s, oy + 7 * s, 1.5 * s, 5 * s, '#2563eb');
     px(ctx, ox + 10.5 * s, oy + 7 * s, 1.5 * s, 5 * s, '#2563eb');
     px(ctx, ox + 4 * s, oy + 10.5 * s, 8 * s, 2 * s, '#2563eb');
+  } else if (charId === 'lin_mom') {
+    // Cute apron over dress
+    px(ctx, ox + 4.5 * s, oy + 7.5 * s, 7 * s, 4.8 * s, '#fdf2f8');
+    px(ctx, ox + 5.5 * s, oy + 7 * s, 1 * s, 1.5 * s, '#f472b6');
+    px(ctx, ox + 9.5 * s, oy + 7 * s, 1 * s, 1.5 * s, '#f472b6');
+  } else if (charId === 'uncle_rourou') {
+    // Investor vest + golden dollar tie
+    px(ctx, ox + 3 * s, oy + 7 * s, 10 * s, 5.5 * s, '#1e293b');
+    px(ctx, ox + 6.8 * s, oy + 7.2 * s, 2.4 * s, 4.5 * s, '#facc15');
+    px(ctx, ox + 5.5 * s, oy + 7 * s, 5 * s, 1.3 * s, '#f8fafc');
+  } else if (charId === 'uncle_ashe') {
+    // Green snake hoodie stripe
+    px(ctx, ox + 7.2 * s, oy + 7 * s, 1.6 * s, 5.5 * s, '#86efac');
+    px(ctx, ox + 4.5 * s, oy + 9 * s, 7 * s, 1.2 * s, '#14532d');
+  } else if (charId === 'uncle_alin') {
+    // Four-kids dad carrier diagonal strap!
+    px(ctx, ox + 3.5 * s, oy + 7.2 * s, 2.2 * s, 5 * s, '#7c2d12');
+    px(ctx, ox + 6 * s, oy + 8.5 * s, 4.5 * s, 2.8 * s, '#fef3c7');
+  } else if (charId === 'uncle_jianda') {
+    // Basketball jersey trim + number
+    px(ctx, ox + 3.5 * s, oy + 7 * s, 9 * s, 1.2 * s, '#ffffff');
+    px(ctx, ox + 6.5 * s, oy + 8.5 * s, 3 * s, 3 * s, '#fef08a');
+  } else if (charId === 'uncle_lanzai') {
+    // Blue chubby jacket + snack pocket
+    px(ctx, ox + 3 * s, oy + 8.5 * s, 10 * s, 3.5 * s, '#1d4ed8');
+    px(ctx, ox + 6 * s, oy + 9.2 * s, 4 * s, 2 * s, '#fde047');
   }
 
   // Arms
-  px(ctx, ox + 1.5 * s, oy + 7.5 * s - legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
-  px(ctx, ox + 12.5 * s, oy + 7.5 * s + legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
+  px(ctx, ox + 1.5 * s - torsoExtra / 2, oy + 7.5 * s - legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
+  px(ctx, ox + 12.5 * s + torsoExtra / 2, oy + 7.5 * s + legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
 
-  // Head (square Minecraft head)
+  // Head
   px(ctx, ox + 3 * s, oy + 1 * s, 10 * s, 6.5 * s, opts?.hurtFlash ? '#ffffff' : def.skinColor);
   // Hair
   px(ctx, ox + 3 * s, oy + 1 * s, 10 * s, 2.2 * s, def.hairColor);
   px(ctx, ox + 3 * s, oy + 1 * s, 1.8 * s, 4 * s, def.hairColor);
+  if (charId === 'lin_mom') {
+    // Mom's hair bun + side locks
+    px(ctx, ox + 5.5 * s, oy - 0.6 * s, 5 * s, 2 * s, def.hairColor);
+    px(ctx, ox + 11.4 * s, oy + 1.5 * s, 1.6 * s, 4.8 * s, def.hairColor);
+  }
 
   // Eyes
-  px(ctx, ox + 5.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
-  px(ctx, ox + 9.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
+  if (charId === 'uncle_ashe') {
+    // Sleepy half-closed hibernation eyes!
+    px(ctx, ox + 5.2 * s, oy + 4.4 * s, 2 * s, 0.9 * s, '#111827');
+    px(ctx, ox + 9.2 * s, oy + 4.4 * s, 2 * s, 0.9 * s, '#111827');
+  } else if (charId === 'uncle_rourou') {
+    // Cool investor sunglasses
+    px(ctx, ox + 4.5 * s, oy + 3.6 * s, 3.2 * s, 2 * s, '#0f172a');
+    px(ctx, ox + 8.5 * s, oy + 3.6 * s, 3.2 * s, 2 * s, '#0f172a');
+    px(ctx, ox + 7.5 * s, oy + 4.1 * s, 1.2 * s, 0.8 * s, '#facc15');
+  } else {
+    px(ctx, ox + 5.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
+    px(ctx, ox + 9.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
+  }
 
   // Character-specific facial details
   if (charId === 'lin_dad') {
-    // Glasses + calm mustache
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = Math.max(1, s * 0.6);
     ctx.strokeRect(ox + 4.8 * s, oy + 3.6 * s, 2.8 * s, 2.2 * s);
     ctx.strokeRect(ox + 8.8 * s, oy + 3.6 * s, 2.8 * s, 2.2 * s);
     px(ctx, ox + 6.5 * s, oy + 6 * s, 3.5 * s, 0.9 * s, def.hairColor);
   } else if (charId === 'lin_salmon') {
-    // Smart headband
     px(ctx, ox + 3 * s, oy + 2.3 * s, 10 * s, 1 * s, '#ff7b54');
-    // Calm smile
     px(ctx, ox + 7 * s, oy + 6 * s, 2.5 * s, 0.8 * s, '#7c2d12');
-  } else {
-    // Enyu cute tears!
+  } else if (charId === 'lin_enyu') {
     const tearLen = opts?.crying ? 3.2 : 1.6;
     px(ctx, ox + 5.5 * s, oy + 5.5 * s, 1.2 * s, tearLen * s, '#38bdf8');
     px(ctx, ox + 9.8 * s, oy + 5.5 * s, 1.2 * s, tearLen * s, '#38bdf8');
+  } else if (charId === 'lin_mom') {
+    px(ctx, ox + 4.5 * s, oy + 5.4 * s, 1.5 * s, 0.9 * s, '#f472b6');
+    px(ctx, ox + 10.2 * s, oy + 5.4 * s, 1.5 * s, 0.9 * s, '#f472b6');
+  } else if (charId === 'uncle_jianda') {
+    // Basketball sweat headband!
+    px(ctx, ox + 3 * s, oy + 2.5 * s, 10 * s, 1.1 * s, '#ef4444');
+  } else if (isChubby) {
+    // Happy rosy cheeks
+    px(ctx, ox + 4.3 * s, oy + 5.3 * s, 1.5 * s, 1 * s, '#fb7185');
+    px(ctx, ox + 10.4 * s, oy + 5.3 * s, 1.5 * s, 1 * s, '#fb7185');
   }
 
   ctx.restore();

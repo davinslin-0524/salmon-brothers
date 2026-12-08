@@ -304,6 +304,7 @@ export class GameEngine {
   private levelUpTitle: string | null = null;
   private lastSeason: Season | null = null;
   private lastAnnouncedMinute = 0;
+  private charPassiveTimer = 20;
 
   // UI & State (NO screen shake for zero dizziness!)
   private paused = false;
@@ -554,12 +555,11 @@ export class GameEngine {
     this.gold = this.characterId === 'lin_dad' ? Math.round(rawStartGold * 1.2) : rawStartGold;
 
     const starterId = CHARACTERS[this.characterId].starterWeapon;
-    const startLv = this.characterId === 'lin_salmon' ? 2 : 1;
     this.weapons = [
       {
         uid: nextUid('w'),
         id: starterId,
-        level: Math.min(MAX_WEAPON_LEVEL, startLv),
+        level: 1,
         cooldownTimer: 0.2,
       },
     ];
@@ -567,6 +567,7 @@ export class GameEngine {
 
     this.items = [null, null, null];
     this.ultCooldown = 0;
+    this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
     const startSeason = this.getSeasonAt(spawnX, spawnY);
     this.showBanner(
@@ -972,11 +973,24 @@ export class GameEngine {
   }
 
   private getAttackMult(): number {
-    return 1 + (this.upgrades.attack || 0) * 0.1;
+    let mult = 1 + (this.upgrades.attack || 0) * 0.1;
+    if (this.characterId === 'uncle_lanzai') mult += 0.1;
+    if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
+      mult += 0.1;
+    }
+    if (this.partnerId === 'uncle_lanzai') mult += 0.05;
+    return mult;
   }
 
   private getMoveSpeed(): number {
-    return 225 * (1 + (this.upgrades.move_speed || 0) * 0.06);
+    let charMult = 1;
+    if (this.characterId === 'uncle_jianda') charMult += 0.1;
+    if (this.characterId === 'uncle_lanzai') charMult -= 0.15;
+    if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
+      charMult += 0.1;
+    }
+    if (this.partnerId === 'uncle_jianda') charMult += 0.05;
+    return 225 * (1 + (this.upgrades.move_speed || 0) * 0.06) * charMult;
   }
 
   private getPickupRadius(): number {
@@ -986,6 +1000,77 @@ export class GameEngine {
   private getXpMult(): number {
     const partnerBonus = this.partnerId === 'lin_salmon' ? 0.1 : 0;
     return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus;
+  }
+
+  private updateCharacterPassive(dt: number) {
+    if (
+      this.characterId !== 'lin_mom' &&
+      this.characterId !== 'uncle_rourou' &&
+      this.characterId !== 'uncle_alin'
+    ) {
+      return;
+    }
+    this.charPassiveTimer -= dt;
+    if (this.charPassiveTimer > 0) return;
+
+    if (this.characterId === 'lin_mom') {
+      // Every 30s: heal 1% HP (at least +1) + 1s invincible shield!
+      this.charPassiveTimer = 30;
+      const healAmt = Math.max(1, Math.ceil(this.maxHp * 0.01));
+      this.hp = Math.min(this.maxHp, this.hp + healAmt);
+      this.invincibleTimer = Math.max(this.invincibleTimer, 1.0);
+      soundEngine.playInvincible();
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 12,
+        maxRadius: 150,
+        color: '#ec4899',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      this.addFloatingText(this.playerX, this.playerY - 34, `💖 媽媽護罩！+${healAmt}♥ (1s無敵)`, '#fbcfe8', 15);
+    } else if (this.characterId === 'uncle_rourou') {
+      // Every 20s: spend 1% gold to cast huge Gold Market AOE!
+      this.charPassiveTimer = 20;
+      if (this.gold >= 1) {
+        const spend = Math.max(1, Math.floor(this.gold * 0.01));
+        this.gold = Math.max(0, this.gold - spend);
+        const aoeRadius = 330;
+        const dmg = Math.round((75 + this.level * 12 + spend * 8) * this.getAttackMult());
+        soundEngine.playExplosion();
+        soundEngine.playCoin();
+        this.shockwaves.push({
+          x: this.playerX,
+          y: this.playerY,
+          radius: 18,
+          maxRadius: aoeRadius,
+          color: '#facc15',
+          life: 0.55,
+          maxLife: 0.55,
+        });
+        this.spawnBurst(this.playerX, this.playerY, '#facc15', 24);
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= aoeRadius + e.radius) {
+            this.damageEnemy(e, dmg, '#facc15');
+          }
+        }
+        this.addFloatingText(this.playerX, this.playerY - 36, `💰 撒幣投資 AOE (-${spend}G)!`, '#fde047', 16);
+      }
+    } else if (this.characterId === 'uncle_alin') {
+      // Every 30s: summon 4 Kids (四寶小孩) bursting out in 4 directions with AOE!
+      this.charPassiveTimer = 30;
+      const dmg = Math.round((80 + this.level * 14) * this.getAttackMult());
+      soundEngine.playExplosion();
+      for (let i = 0; i < 4; i++) {
+        const ang = (Math.PI / 2) * i + Math.PI / 4;
+        const kx = this.playerX + Math.cos(ang) * 145;
+        const ky = this.playerY + Math.sin(ang) * 145;
+        this.triggerExplosion(kx, ky, 150, dmg, '#f97316');
+        this.addFloatingText(kx, ky - 18, `👶四寶#${i + 1}!`, '#fed7aa', 14);
+      }
+      this.showBanner('👶 阿麟叔叔召喚四寶小孩！四方連環 AOE 爆擊！', 2.4);
+    }
   }
 
   private update(dt: number) {
@@ -1010,9 +1095,12 @@ export class GameEngine {
         spring: '🌸 進入春季・櫻花原野（輕快旋律）',
         summer: '☀️ 進入夏季・翠綠盛夏（動感節奏）',
         autumn: '🍁 進入秋季・楓紅金秋（柔和旋律）',
-        winter: '❄️ 進入冬季・銀白雪原（晶瑩樂音）',
+        winter:
+          this.characterId === 'uncle_ashe'
+            ? '❄️ 進入冬季・阿蛇叔叔冬眠覺醒！攻擊與速度 +10%！'
+            : '❄️ 進入冬季・銀白雪原（晶瑩樂音）',
       };
-      this.showBanner(moodMap[curSeason], 2.4);
+      this.showBanner(moodMap[curSeason], 2.6);
     }
 
     // Every 1 minute (60s): Monster count, HP & speed ramp +5% per minute (capped at +50%!)
@@ -1056,6 +1144,7 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
+    this.updateCharacterPassive(dt);
     this.updatePartner(dt);
     this.updateWeapons(dt);
     this.updateOrbitalsAndAura(dt);
@@ -1183,7 +1272,93 @@ export class GameEngine {
         }
         this.addFloatingText(this.partnerX, this.partnerY - 26, '嗚哇！哭哭震波', '#7dd3fc', 13);
         this.partnerPassiveTimer = 18;
+      } else if (this.partnerId === 'lin_mom') {
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+        this.invincibleTimer = Math.max(this.invincibleTimer, 1.0);
+        soundEngine.playInvincible();
+        this.shockwaves.push({
+          x: this.playerX,
+          y: this.playerY,
+          radius: 10,
+          maxRadius: 130,
+          color: '#ec4899',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.addFloatingText(this.partnerX, this.partnerY - 26, '💖 媽媽護罩 +1♥', '#fbcfe8', 13);
+        this.partnerPassiveTimer = 30;
+      } else if (this.partnerId === 'uncle_rourou') {
+        const dmg = Math.round((55 + this.level * 7) * this.getAttackMult());
+        this.triggerExplosion(this.partnerX, this.partnerY, 210, dmg, '#facc15');
+        this.addFloatingText(this.partnerX, this.partnerY - 26, '💰 肉肉撒幣波！', '#fde047', 13);
+        this.partnerPassiveTimer = 24;
+      } else if (this.partnerId === 'uncle_ashe') {
+        const inWinter = this.getSeasonAt(this.partnerX, this.partnerY) === 'winter';
+        const shots = inWinter ? 6 : 3;
+        const dmg = Math.round((24 + this.level * 3.5) * (inWinter ? 1.35 : 1) * this.getAttackMult());
+        for (let i = 0; i < shots; i++) {
+          const ang = (Math.PI * 2 * i) / shots + this.elapsedSeconds;
+          this.projectiles.push({
+            x: this.partnerX,
+            y: this.partnerY,
+            vx: Math.cos(ang) * 440,
+            vy: Math.sin(ang) * 440,
+            radius: 8,
+            damage: dmg,
+            color: '#16a34a',
+            accentColor: '#86efac',
+            life: 1.2,
+            maxLife: 1.2,
+            pierce: 3,
+            hitIds: new Set(),
+            kind: 'arrow',
+            slowDuration: 2.2,
+          });
+        }
+        this.partnerPassiveTimer = inWinter ? 5.5 : 8.5;
+      } else if (this.partnerId === 'uncle_alin') {
+        const dmg = Math.round((50 + this.level * 7) * this.getAttackMult());
+        for (let i = 0; i < 4; i++) {
+          const ang = (Math.PI / 2) * i + Math.PI / 4;
+          const kx = this.partnerX + Math.cos(ang) * 115;
+          const ky = this.partnerY + Math.sin(ang) * 115;
+          this.triggerExplosion(kx, ky, 115, dmg, '#f97316');
+        }
+        this.addFloatingText(this.partnerX, this.partnerY - 26, '👶 四寶支援出擊！', '#fed7aa', 13);
+        this.partnerPassiveTimer = 32;
+      } else if (this.partnerId === 'uncle_jianda') {
+        const dmg = Math.round((26 + this.level * 4) * this.getAttackMult());
+        for (let i = 0; i < 3; i++) {
+          const ang = (Math.PI * 2 * i) / 3 + this.elapsedSeconds;
+          this.projectiles.push({
+            x: this.partnerX,
+            y: this.partnerY,
+            vx: Math.cos(ang) * 480,
+            vy: Math.sin(ang) * 480,
+            radius: 10,
+            damage: dmg,
+            color: '#dc2626',
+            accentColor: '#fde047',
+            life: 1.6,
+            maxLife: 1.6,
+            pierce: 4,
+            hitIds: new Set(),
+            kind: 'slime_ball',
+            bounceScreen: true,
+          });
+        }
+        this.addFloatingText(this.partnerX, this.partnerY - 26, '🏀 三分灌籃彈！', '#fca5a5', 13);
+        this.partnerPassiveTimer = 8;
+      } else if (this.partnerId === 'uncle_lanzai') {
+        const target = this.findNearestEnemy(this.partnerX, this.partnerY, 360);
+        const tx = target ? target.x : this.partnerX + 80;
+        const ty = target ? target.y : this.partnerY;
+        const dmg = Math.round((68 + this.level * 9) * this.getAttackMult());
+        this.triggerExplosion(tx, ty, 145, dmg, '#2563eb');
+        this.addFloatingText(this.partnerX, this.partnerY - 26, '🍔 重量級重擊！', '#93c5fd', 13);
+        this.partnerPassiveTimer = 9;
       } else {
+        // Lin Salmon partner: 4 homing enchanted arrows
         for (let i = 0; i < 4; i++) {
           const ang = (Math.PI * 2 * i) / 4 + this.elapsedSeconds;
           this.projectiles.push({
@@ -2786,7 +2961,7 @@ export class GameEngine {
   }
 
   private openLevelUpModal(customTitle?: string) {
-    const baseLv = this.characterId === 'lin_salmon' ? 2 : 1;
+    const choiceCount = this.characterId === 'lin_salmon' ? 4 : 3;
     let choices: LevelUpChoice[] = [];
     this.levelUpTitle = customTitle ?? null;
 
@@ -2797,7 +2972,7 @@ export class GameEngine {
       const uniqueIds: WeaponId[] = [];
       for (const w of upgradeable) {
         if (!uniqueIds.includes(w.id)) uniqueIds.push(w.id);
-        if (uniqueIds.length >= 2) break;
+        if (uniqueIds.length >= choiceCount - 1) break;
       }
       choices = uniqueIds.map((wId) => {
         const owned = this.weapons.find((w) => w.id === wId && w.level < MAX_WEAPON_LEVEL)!;
@@ -2808,23 +2983,23 @@ export class GameEngine {
         };
       });
       const extras = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5);
-      while (choices.length < 2) {
+      while (choices.length < choiceCount - 1) {
         const wId = extras.pop() || BASE_WEAPON_IDS[0];
-        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: baseLv });
+        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: 1 });
       }
       choices.push({
         uid: nextUid('choice'),
         weaponId: extras[0] || BASE_WEAPON_IDS[0],
-        displayLevel: baseLv,
+        displayLevel: 1,
         isBonusGold: true,
         goldAmount: 90 + this.level * 6,
       });
     } else {
-      const pool = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5).slice(0, 3);
+      const pool = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5).slice(0, choiceCount);
       choices = pool.map((wId) => ({
         uid: nextUid('choice'),
         weaponId: wId,
-        displayLevel: Math.min(MAX_WEAPON_LEVEL, baseLv),
+        displayLevel: 1,
       }));
     }
 
