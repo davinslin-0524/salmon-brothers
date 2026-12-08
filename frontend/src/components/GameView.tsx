@@ -212,9 +212,14 @@ export const GameView: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <div style={{ display: 'flex', gap: 6, fontSize: 9, marginTop: 1 }}>
+                <div style={{ display: 'flex', gap: 5, fontSize: 9, marginTop: 1, flexWrap: 'wrap' }}>
                   <span style={{ color: '#facc15', fontWeight: 800 }}>🪙{hud.gold}</span>
                   <span style={{ color: '#cbd5e1' }}>💀{hud.kills}</span>
+                  {hud.revivesLeft > 0 && (
+                    <span style={{ color: '#fde047', fontWeight: 900 }} title="剩餘復活次數">
+                      ✨復活x{hud.revivesLeft}
+                    </span>
+                  )}
                   {hud.invincibleTimer > 0 && (
                     <span style={{ color: '#facc15', fontWeight: 900 }}>★{hud.invincibleTimer.toFixed(0)}s</span>
                   )}
@@ -293,6 +298,10 @@ export const GameView: React.FC<Props> = ({
                     canFuseWithSelected = check.canFuse;
                     isSuperFuse = Boolean(check.isSuper);
                   }
+                  const cdRatio =
+                    w && w.maxCooldown && w.maxCooldown > 0 && w.cooldownTimer > 0.05
+                      ? Math.max(0, Math.min(1, w.cooldownTimer / w.maxCooldown))
+                      : 0;
 
                   return (
                     <div
@@ -301,7 +310,9 @@ export const GameView: React.FC<Props> = ({
                       className={canFuseWithSelected ? 'fuse-highlight' : ''}
                       title={
                         w
-                          ? `${WEAPONS[w.id].name} Lv.${w.level} [${WEAPONS[w.id].styleTag}]\n${WEAPONS[w.id].description}`
+                          ? `${WEAPONS[w.id].name} Lv.${w.level} [${WEAPONS[w.id].styleTag}]（冷卻 ${
+                              (w.maxCooldown ?? WEAPONS[w.id].baseCooldown).toFixed(2)
+                            }s）\n${WEAPONS[w.id].description}`
                           : '空武器格（最多6格，點選兩格可融合）'
                       }
                       style={{
@@ -323,6 +334,7 @@ export const GameView: React.FC<Props> = ({
                         justifyContent: 'center',
                         cursor: w ? 'pointer' : 'default',
                         position: 'relative',
+                        overflow: 'visible',
                       }}
                     >
                       {w ? (
@@ -338,6 +350,19 @@ export const GameView: React.FC<Props> = ({
                           >
                             L{w.level}
                           </div>
+                          {cdRatio > 0 && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: `${cdRatio * 100}%`,
+                                background: 'rgba(2, 6, 23, 0.58)',
+                                pointerEvents: 'none',
+                              }}
+                            />
+                          )}
                           {canFuseWithSelected && (
                             <div
                               style={{
@@ -524,7 +549,9 @@ export const GameView: React.FC<Props> = ({
                             <div style={{ fontWeight: 900, fontSize: 16, color: w.color }}>
                               {w.name} <span style={{ color: '#fde047' }}>Lv.{ch.displayLevel}</span>
                             </div>
-                            <div style={{ fontSize: 11, color: '#38bdf8', fontWeight: 700 }}>[{w.styleTag}]</div>
+                            <div style={{ fontSize: 11, color: '#38bdf8', fontWeight: 700 }}>
+                              [{w.styleTag}]・⏱冷卻 {w.baseCooldown.toFixed(2)}s
+                            </div>
                             <div style={{ fontSize: 12, color: '#cbd5e1' }}>{w.description}</div>
                             {canFuseNow && (
                               <div

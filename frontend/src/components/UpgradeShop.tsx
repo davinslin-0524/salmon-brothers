@@ -32,7 +32,7 @@ export const UpgradeShop: React.FC<Props> = ({ profile, onProfileUpdate }) => {
         <div>
           <h3 style={{ margin: 0, color: '#facc15', fontSize: 18 }}>家族永久成長商店</h3>
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-            每局結算帶回的金錢可在此永久強化全角色能力，並即時存檔。
+            通關與結算帶回的金錢會永久保留，每級所需金錢以 2 倍遞增，強化全角色能力並即時存檔。
           </div>
         </div>
         <div
@@ -67,7 +67,7 @@ export const UpgradeShop: React.FC<Props> = ({ profile, onProfileUpdate }) => {
         {UPGRADE_DEFS.map((u) => {
           const lv = profile.upgrades[u.key] || 0;
           const isMax = lv >= u.maxLevel;
-          const cost = u.baseCost + lv * u.step;
+          const cost = u.baseCost * Math.pow(2, lv);
           const canAfford = profile.gold >= cost;
 
           return (

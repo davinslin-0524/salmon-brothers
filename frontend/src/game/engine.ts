@@ -70,6 +70,8 @@ interface Enemy {
   isElite?: boolean;
   isMiniBoss?: boolean;
   bossName?: string;
+  bossSkillTimer?: number;
+  bossSkillCount?: number;
 }
 
 interface PlayerProjectile {
@@ -297,6 +299,7 @@ export class GameEngine {
   private cryingAnimTimer = 0;
   private invincibleTimer = 0;
   private freezeTimer = 0;
+  private revivesLeft = 0;
 
   // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
@@ -561,12 +564,14 @@ export class GameEngine {
         id: starterId,
         level: 1,
         cooldownTimer: 0.2,
+        maxCooldown: WEAPONS[starterId]?.baseCooldown ?? 1.0,
       },
     ];
     this.discoveredWeapons.add(starterId);
 
     this.items = [null, null, null];
     this.ultCooldown = 0;
+    this.revivesLeft = Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
     this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
     const startSeason = this.getSeasonAt(spawnX, spawnY);
@@ -598,6 +603,10 @@ export class GameEngine {
     this.ultCooldown = s.ultCooldown;
     this.invincibleTimer = s.invincibleTimer;
     this.freezeTimer = s.freezeTimer;
+    this.revivesLeft =
+      typeof s.revivesLeft === 'number'
+        ? Math.min(3, Math.max(0, s.revivesLeft))
+        : Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
     this.discoveredWeapons = new Set(s.discoveredWeapons);
 
     if (this.dinoActive && !this.dinoKilled) {
@@ -636,6 +645,7 @@ export class GameEngine {
       ultCooldown: this.ultCooldown,
       invincibleTimer: this.invincibleTimer,
       freezeTimer: this.freezeTimer,
+      revivesLeft: this.revivesLeft,
       discoveredWeapons: Array.from(this.discoveredWeapons),
     };
   }
@@ -973,7 +983,7 @@ export class GameEngine {
   }
 
   private getAttackMult(): number {
-    let mult = 1 + (this.upgrades.attack || 0) * 0.1;
+    let mult = 1 + Math.min(10, this.upgrades.attack || 0) * 0.01;
     if (this.characterId === 'uncle_lanzai') mult += 0.1;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       mult += 0.1;
@@ -990,7 +1000,7 @@ export class GameEngine {
       charMult += 0.1;
     }
     if (this.partnerId === 'uncle_jianda') charMult += 0.05;
-    return 225 * (1 + (this.upgrades.move_speed || 0) * 0.06) * charMult;
+    return 225 * (1 + Math.min(15, this.upgrades.move_speed || 0) * 0.01) * charMult;
   }
 
   private getPickupRadius(): number {
@@ -1455,12 +1465,12 @@ export class GameEngine {
         for (const e of this.enemies) {
           if (this.orbitalHitCooldowns.has(e.id)) continue;
           if (Math.hypot(e.x - ox, e.y - oy) <= e.radius + orbRad) {
-            this.orbitalHitCooldowns.set(e.id, 0.22);
+            this.orbitalHitCooldowns.set(e.id, 0.45);
             this.damageEnemy(e, spec.damage, spec.color);
-            if (!e.isDino) {
+            if (!e.isDino && !e.isMiniBoss) {
               const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
-              e.x += Math.cos(pushAng) * 24;
-              e.y += Math.sin(pushAng) * 24;
+              e.x += Math.cos(pushAng) * 20;
+              e.y += Math.sin(pushAng) * 20;
             }
           }
         }
@@ -1471,14 +1481,14 @@ export class GameEngine {
     if (aura) {
       this.auraTickTimer -= dt;
       if (this.auraTickTimer <= 0) {
-        this.auraTickTimer = 0.4;
+        this.auraTickTimer = 0.6;
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
           if (d <= aura.radius + e.radius) {
             this.damageEnemy(e, aura.damage, aura.color);
-            if (!e.isDino && d > 1) {
-              e.x += ((e.x - this.playerX) / d) * 18;
-              e.y += ((e.y - this.playerY) / d) * 18;
+            if (!e.isDino && !e.isMiniBoss && d > 1) {
+              e.x += ((e.x - this.playerX) / d) * 14;
+              e.y += ((e.y - this.playerY) / d) * 14;
             }
           }
         }
@@ -1493,7 +1503,7 @@ export class GameEngine {
       if (z.life <= 0) continue;
       z.tickTimer -= dt;
       if (z.tickTimer <= 0) {
-        z.tickTimer = 0.35;
+        z.tickTimer = 0.45;
         for (const e of this.enemies) {
           if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
             this.damageEnemy(e, z.damage, z.color);
@@ -1510,13 +1520,20 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.id];
       if (!def) continue;
-      if (def.pattern === 'orbital' && !def.isSuper) continue;
+      if (def.pattern === 'orbital' && !def.isSuper) {
+        w.cooldownTimer = 0;
+        w.maxCooldown = def.baseCooldown;
+        continue;
+      }
       w.cooldownTimer -= dt;
       if (w.cooldownTimer <= 0) {
-        // Smooth cooldown reduction all the way to Lv.10!
-        const cdScale = Math.max(0.32, 1 - (w.level - 1) * 0.075);
+        // Balanced cooldown reduction with a strict minimum cooldown floor to prevent infinite combos
+        const cdScale = Math.max(0.55, 1 - (w.level - 1) * 0.05);
+        const minCd = def.isSuper ? 0.9 : 0.65;
+        const cd = Math.max(minCd, def.baseCooldown * cdScale);
         this.fireWeapon(w);
-        w.cooldownTimer = def.baseCooldown * cdScale;
+        w.maxCooldown = cd;
+        w.cooldownTimer = cd;
       }
     }
   }
@@ -2344,17 +2361,17 @@ export class GameEngine {
   private spawnWaveElite(wave: number): string {
     const minScale = this.getMinuteScale();
     const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
-      { kind: 'creeper', name: '巨型苦力怕王', hpMult: 14, speed: 92 },
-      { kind: 'witch', name: '暗影女巫領主', hpMult: 18, speed: 84 },
-      { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 24, speed: 76 },
-      { kind: 'warden', name: '深淵守望者霸主', hpMult: 32, speed: 94 },
+      { kind: 'creeper', name: '巨型苦力怕王', hpMult: 28, speed: 108 },
+      { kind: 'witch', name: '暗影女巫領主', hpMult: 38, speed: 102 },
+      { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 50, speed: 96 },
+      { kind: 'warden', name: '深淵守望者霸主', hpMult: 65, speed: 118 },
     ];
     const cfg = bossConfigs[Math.min(bossConfigs.length - 1, Math.max(0, wave - 2))];
     const ang = Math.random() * Math.PI * 2;
     const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 380));
     const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 380));
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(95 * cfg.hpMult * stage.difficultyMult * minScale);
+    const maxHp = Math.round(115 * cfg.hpMult * stage.difficultyMult * minScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: cfg.kind,
@@ -2362,13 +2379,13 @@ export class GameEngine {
       y: sy,
       vx: 0,
       vy: 0,
-      radius: 34,
+      radius: 36,
       hp: maxHp,
       maxHp,
       speed: cfg.speed * minScale,
-      xpValue: 120 * wave,
+      xpValue: 160 * wave,
       goldChance: 1.0,
-      shootTimer: 1.2,
+      shootTimer: 1.0,
       slowTimer: 0,
       hurtTimer: 0,
       walkPhase: 0,
@@ -2376,6 +2393,8 @@ export class GameEngine {
       isElite: true,
       isMiniBoss: true,
       bossName: cfg.name,
+      bossSkillTimer: 2.4,
+      bossSkillCount: 0,
     });
     return cfg.name;
   }
@@ -2531,9 +2550,9 @@ export class GameEngine {
 
       let moveMult = 1;
       if (isFrozen) {
-        moveMult = e.isDino ? 0.22 : 0;
+        moveMult = e.isDino ? 0.22 : e.isMiniBoss ? 0.35 : 0;
       } else if (e.slowTimer > 0) {
-        moveMult = e.isDino ? 0.75 : 0.45;
+        moveMult = e.isDino ? 0.75 : e.isMiniBoss ? 0.8 : 0.45;
       }
 
       if (moveMult > 0) {
@@ -2571,6 +2590,15 @@ export class GameEngine {
         e.walkPhase += dt * (e.isDino ? 8 : 7);
       }
 
+      // Challenging Mini-Boss Special Skills (Bullet-Hell Rings, Dash Lunge, Guard Summons!)
+      if (e.isMiniBoss && !isFrozen && dist < 760) {
+        e.bossSkillTimer = (e.bossSkillTimer ?? 2.6) - dt;
+        if (e.bossSkillTimer <= 0) {
+          e.bossSkillTimer = 2.6;
+          this.triggerMiniBossSkill(e, dx, dy, dist);
+        }
+      }
+
       if (!isFrozen && !e.isDino && dist < 480) {
         if (
           e.kind === 'skeleton' ||
@@ -2606,6 +2634,128 @@ export class GameEngine {
     }
 
     this.enemies = alive;
+  }
+
+  private triggerMiniBossSkill(e: Enemy, dx: number, dy: number, dist: number) {
+    e.bossSkillCount = (e.bossSkillCount ?? 0) + 1;
+    const aim = Math.atan2(dy, dx);
+    const spinOffset = e.bossSkillCount * 0.35;
+
+    if (e.kind === 'creeper') {
+      // Giant Creeper King: 12-way explosive bullet ring + aggressive lunge
+      const count = 12;
+      for (let i = 0; i < count; i++) {
+        const a = spinOffset + (Math.PI * 2 * i) / count;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * 210,
+          vy: Math.sin(a) * 210,
+          radius: 7,
+          color: '#4ade80',
+          life: 3.4,
+        });
+      }
+      const lunge = Math.min(115, dist * 0.45);
+      const res = this.resolveObstacleCollision(e.x + (dx / dist) * lunge, e.y + (dy / dist) * lunge, e.radius);
+      e.x = res.x;
+      e.y = res.y;
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 16,
+        maxRadius: 150,
+        color: '#4ade80',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+      this.addFloatingText(e.x, e.y - 44, '💥 苦力怕衝擊環！', '#86efac', 14);
+    } else if (e.kind === 'witch') {
+      // Shadow Witch Lord: 10-way purple barrage + summon 4 guard minions every other cast
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const a = aim + spinOffset + (Math.PI * 2 * i) / count;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * 195,
+          vy: Math.sin(a) * 195,
+          radius: 7,
+          color: '#c084fc',
+          life: 3.6,
+        });
+      }
+      if (e.bossSkillCount % 2 === 0 && this.enemies.length < 180) {
+        for (let m = 0; m < 4; m++) {
+          const ma = (Math.PI / 2) * m + spinOffset;
+          this.spawnSingleEnemy(
+            m % 2 === 0 ? 'spider' : 'zombie',
+            e.x + Math.cos(ma) * 65,
+            e.y + Math.sin(ma) * 65,
+            this.currentWaveTier,
+            false
+          );
+        }
+        this.addFloatingText(e.x, e.y - 44, '🧙 召喚暗影護衛！', '#e879f9', 14);
+      } else {
+        this.addFloatingText(e.x, e.y - 44, '🔮 劇毒螺旋彈幕！', '#c084fc', 14);
+      }
+    } else if (e.kind === 'golem') {
+      // Ancient Iron Golem General: 14-way heavy stone shockwave ring + slam wave
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const a = spinOffset + (Math.PI * 2 * i) / count;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * 185,
+          vy: Math.sin(a) * 185,
+          radius: 8,
+          color: '#fb923c',
+          life: 3.8,
+        });
+      }
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 20,
+        maxRadius: 210,
+        color: '#fb923c',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      this.addFloatingText(e.x, e.y - 44, '🔨 泰坦裂地重擊！', '#fed7aa', 14);
+    } else {
+      // Abyss Warden Overlord: 16-way sonic barrage + rapid dash toward player
+      const count = 16;
+      for (let i = 0; i < count; i++) {
+        const a = aim + spinOffset + (Math.PI * 2 * i) / count;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * 235,
+          vy: Math.sin(a) * 235,
+          radius: 7,
+          color: '#22d3ee',
+          life: 3.5,
+        });
+      }
+      const lunge = Math.min(145, dist * 0.5);
+      const res = this.resolveObstacleCollision(e.x + (dx / dist) * lunge, e.y + (dy / dist) * lunge, e.radius);
+      e.x = res.x;
+      e.y = res.y;
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 18,
+        maxRadius: 220,
+        color: '#22d3ee',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      this.addFloatingText(e.x, e.y - 44, '⚡ 深淵音爆突襲！', '#67e8f9', 15);
+    }
+    soundEngine.playExplosion();
   }
 
   private fireEnemyBullets(e: Enemy, aimAngle: number) {
@@ -2691,6 +2841,10 @@ export class GameEngine {
     if (this.gameOver) return;
 
     if (instantKill) {
+      if (this.revivesLeft > 0) {
+        this.triggerMetaRevive('✨ 局外復活發動！擋下了恐龍必殺一擊！');
+        return;
+      }
       const reviveIdx = this.items.indexOf('revive');
       if (reviveIdx !== -1) {
         this.consumeReviveTotem(reviveIdx, '復活圖騰擋下了恐龍一擊！');
@@ -2707,6 +2861,10 @@ export class GameEngine {
     this.addFloatingText(this.playerX, this.playerY - 26, '-1 ♥', '#ef4444', 16);
 
     if (this.hp <= 0) {
+      if (this.revivesLeft > 0) {
+        this.triggerMetaRevive('✨ 局外復活發動！重獲新生！');
+        return;
+      }
       const reviveIdx = this.items.indexOf('revive');
       if (reviveIdx !== -1) {
         this.consumeReviveTotem(reviveIdx, '✨ 復活圖騰發動！重獲新生！');
@@ -2714,6 +2872,25 @@ export class GameEngine {
       }
       this.triggerGameOver('血量歸零，倒在像素怪物海之中！');
     }
+  }
+
+  private triggerMetaRevive(prefix: string) {
+    this.revivesLeft = Math.max(0, this.revivesLeft - 1);
+    this.hp = Math.max(3, Math.ceil(this.maxHp * 0.5));
+    this.invincibleTimer = Math.max(this.invincibleTimer, 3.2);
+    this.enemyBullets = [];
+    soundEngine.playRevive();
+    this.shockwaves.push({
+      x: this.playerX,
+      y: this.playerY,
+      radius: 15,
+      maxRadius: 280,
+      color: '#fde047',
+      life: 0.6,
+      maxLife: 0.6,
+    });
+    this.showBanner(`${prefix}（本局剩餘 ${this.revivesLeft} 次復活）`, 3.2);
+    this.emitHud();
   }
 
   private consumeReviveTotem(slotIdx: number, message: string) {
@@ -3441,6 +3618,7 @@ export class GameEngine {
       hasActiveUlt: this.characterId === 'lin_enyu',
       invincibleTimer: this.invincibleTimer,
       freezeTimer: this.freezeTimer,
+      revivesLeft: this.revivesLeft,
       pendingLevelUps: this.pendingLevelUps,
       levelUpChoices: this.levelUpChoices ? [...this.levelUpChoices] : null,
       levelUpTitle: this.levelUpTitle,

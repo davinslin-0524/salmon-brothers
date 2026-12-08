@@ -50,14 +50,16 @@ export type WeaponIconShape =
 export type ItemId = 'revive' | 'heal' | 'invincible' | 'freeze' | 'magnet';
 
 export type UpgradeKey =
-  | 'max_hp'
+  | 'revive_count'
   | 'attack'
   | 'move_speed'
+  | 'max_hp'
   | 'pickup_range'
   | 'start_gold'
   | 'xp_gain';
 
 export interface PlayerUpgrades {
+  revive_count: number;
   max_hp: number;
   attack: number;
   move_speed: number;
@@ -126,8 +128,9 @@ export interface WeaponDef {
 export interface WeaponInstance {
   uid: string;
   id: WeaponId;
-  level: number; // 1 to 5
+  level: number; // 1 to 10
   cooldownTimer: number;
+  maxCooldown?: number;
 }
 
 export interface ItemDef {
@@ -191,6 +194,7 @@ export interface HudSnapshot {
   hasActiveUlt: boolean;
   invincibleTimer: number;
   freezeTimer: number;
+  revivesLeft: number;
   pendingLevelUps: number;
   levelUpChoices: LevelUpChoice[] | null;
   levelUpTitle: string | null;
@@ -230,5 +234,6 @@ export interface SerializableMidRunState {
   ultCooldown: number;
   invincibleTimer: number;
   freezeTimer: number;
+  revivesLeft?: number;
   discoveredWeapons: WeaponId[];
 }

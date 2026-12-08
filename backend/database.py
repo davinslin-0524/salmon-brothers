@@ -24,21 +24,23 @@ _db_lock = threading.RLock()
 _gcs_client = None
 
 DEFAULT_UPGRADES = {
+    "revive_count": 0,  # +1 revive per run (max 3)
+    "attack": 0,        # +1% weapon damage per level (1-10%)
+    "move_speed": 0,    # +1% move speed per level (1-15%)
     "max_hp": 0,        # +1 max HP per level (max 10)
-    "attack": 0,        # +10% weapon damage per level (max 10)
-    "move_speed": 0,    # +6% move speed per level (max 8)
     "pickup_range": 0,  # +15% pickup radius per level (max 8)
     "start_gold": 0,    # +30 starting gold per level (max 10)
     "xp_gain": 0,       # +10% XP gain per level (max 8)
 }
 
 UPGRADE_CONFIG = {
-    "max_hp": {"max_level": 10, "base_cost": 80, "step": 60},
-    "attack": {"max_level": 10, "base_cost": 100, "step": 80},
-    "move_speed": {"max_level": 8, "base_cost": 90, "step": 70},
-    "pickup_range": {"max_level": 8, "base_cost": 70, "step": 55},
-    "start_gold": {"max_level": 10, "base_cost": 110, "step": 85},
-    "xp_gain": {"max_level": 8, "base_cost": 120, "step": 95},
+    "revive_count": {"max_level": 3, "base_cost": 300},
+    "attack": {"max_level": 10, "base_cost": 100},
+    "move_speed": {"max_level": 15, "base_cost": 80},
+    "max_hp": {"max_level": 10, "base_cost": 80},
+    "pickup_range": {"max_level": 8, "base_cost": 70},
+    "start_gold": {"max_level": 10, "base_cost": 110},
+    "xp_gain": {"max_level": 8, "base_cost": 120},
 }
 
 
@@ -293,7 +295,7 @@ def buy_upgrade(user_id: int, upgrade_key: str) -> Dict[str, Any]:
             current_lv = upgrades.get(upgrade_key, 0)
             if current_lv >= cfg["max_level"]:
                 raise ValueError("已達最高等級")
-            cost = cfg["base_cost"] + current_lv * cfg["step"]
+            cost = cfg["base_cost"] * (2 ** current_lv)
             if row["gold"] < cost:
                 raise ValueError("金錢不足")
 

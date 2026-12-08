@@ -4,21 +4,23 @@ const TOKEN_KEY = 'salmon_brothers_token';
 const LOCAL_DB_KEY = 'salmon_brothers_local_db_v1';
 
 const DEFAULT_UPGRADES: PlayerUpgrades = {
-  max_hp: 0,
+  revive_count: 0,
   attack: 0,
   move_speed: 0,
+  max_hp: 0,
   pickup_range: 0,
   start_gold: 0,
   xp_gain: 0,
 };
 
-const UPGRADE_CONFIG: Record<UpgradeKey, { max_level: number; base_cost: number; step: number }> = {
-  max_hp: { max_level: 10, base_cost: 80, step: 60 },
-  attack: { max_level: 10, base_cost: 100, step: 80 },
-  move_speed: { max_level: 8, base_cost: 90, step: 70 },
-  pickup_range: { max_level: 8, base_cost: 70, step: 55 },
-  start_gold: { max_level: 10, base_cost: 110, step: 85 },
-  xp_gain: { max_level: 8, base_cost: 120, step: 95 },
+const UPGRADE_CONFIG: Record<UpgradeKey, { max_level: number; base_cost: number }> = {
+  revive_count: { max_level: 3, base_cost: 300 },
+  attack: { max_level: 10, base_cost: 100 },
+  move_speed: { max_level: 15, base_cost: 80 },
+  max_hp: { max_level: 10, base_cost: 80 },
+  pickup_range: { max_level: 8, base_cost: 70 },
+  start_gold: { max_level: 10, base_cost: 110 },
+  xp_gain: { max_level: 8, base_cost: 120 },
 };
 
 interface LocalUserEntry {
@@ -204,7 +206,7 @@ export async function buyUpgrade(upgradeKey: UpgradeKey): Promise<PlayerProfile>
       const cfg = UPGRADE_CONFIG[upgradeKey];
       const lv = entry.profile.upgrades[upgradeKey] || 0;
       if (lv >= cfg.max_level) throw new Error('已達最高等級');
-      const cost = cfg.base_cost + lv * cfg.step;
+      const cost = cfg.base_cost * Math.pow(2, lv);
       if (entry.profile.gold < cost) throw new Error('金錢不足');
       entry.profile.gold -= cost;
       entry.profile.upgrades[upgradeKey] = lv + 1;
