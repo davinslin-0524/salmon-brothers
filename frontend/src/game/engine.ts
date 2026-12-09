@@ -206,6 +206,7 @@ interface EnemyBullet {
   radius: number;
   color: string;
   life: number;
+  damage?: number;
 }
 
 interface Pickup {
@@ -1762,12 +1763,12 @@ export class GameEngine {
       this.enemyBullets = [];
       soundEngine.playVictory();
       setTimeout(() => soundEngine.playDinoRoar(), 450);
-      this.showBanner('🎉 撐過 15 分鐘！小怪全數退散！🦖 恐龍 Lv.1 降臨（每 30 秒再增援更強恐龍）！', 6);
+      this.showBanner('🎉 撐過 15 分鐘！小怪全數退散！🦖 大Boss【遠古恐龍 Lv.1】降臨（重擊扣血・每 30 秒增援）！', 6);
       this.spawnDinosaur(undefined, 1);
     }
 
     if (this.dinoActive) {
-      // Every 30 seconds, spawn another stronger Dinosaur!
+      // Every 30 seconds, spawn another stronger Dinosaur Mega-Boss!
       this.dinoSpawnTimer -= dt;
       if (this.dinoSpawnTimer <= 0) {
         this.dinoSpawnTimer += 30;
@@ -1775,9 +1776,10 @@ export class GameEngine {
         this.spawnDinosaur(undefined, this.dinoWaveCount);
         soundEngine.playDinoRoar();
         const aliveDinos = this.enemies.filter((e) => e.isDino).length;
+        const hitDmg = 3 + (this.dinoWaveCount - 1);
         this.showBanner(
-          `🦖 恐龍增援！更強的【暴怒恐龍 Lv.${this.dinoWaveCount}】降臨！（場上共 ${aliveDinos} 隻）`,
-          4.5
+          `🦖 大Boss增援！【暴怒恐龍 Lv.${this.dinoWaveCount}】降臨（接觸 -${hitDmg}♥・場上共 ${aliveDinos} 隻）！`,
+          4.8
         );
       }
 
@@ -3219,9 +3221,9 @@ export class GameEngine {
     const sx = this.playerX + Math.cos(ang) * 430;
     const sy = this.playerY + Math.sin(ang) * 430;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const hpScale = 1 + (tier - 1) * 0.55;
-    const spdScale = 1 + Math.min(1.2, (tier - 1) * 0.12);
-    const maxHp = Math.round(9000 * stage.difficultyMult * hpScale);
+    const hpScale = 1 + (tier - 1) * 0.75;
+    const spdScale = 1 + Math.min(1.4, (tier - 1) * 0.14);
+    const maxHp = Math.round(18000 * stage.difficultyMult * hpScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: 'dino',
@@ -3229,11 +3231,11 @@ export class GameEngine {
       y: sy,
       vx: 0,
       vy: 0,
-      radius: Math.min(64, 44 + (tier - 1) * 3),
+      radius: Math.min(72, 50 + (tier - 1) * 4),
       hp: overrideHp ?? maxHp,
       maxHp,
-      speed: Math.round((192 + this.stageId * 14) * spdScale),
-      xpValue: 500 + (tier - 1) * 200,
+      speed: Math.round((210 + this.stageId * 16) * spdScale),
+      xpValue: 800 + (tier - 1) * 300,
       goldChance: 1,
       shootTimer: 99,
       slowTimer: 0,
@@ -3242,6 +3244,8 @@ export class GameEngine {
       facingRight: true,
       isDino: true,
       dinoTier: tier,
+      bossSkillTimer: 3.0,
+      bossSkillCount: 0,
     });
   }
 
@@ -3280,9 +3284,9 @@ export class GameEngine {
 
       let moveMult = 1;
       if (isFrozen) {
-        moveMult = e.isDino ? 0.22 : e.isMiniBoss ? 0.35 : 0;
+        moveMult = e.isDino ? 0.45 : e.isMiniBoss ? 0.35 : 0;
       } else if (e.slowTimer > 0) {
-        moveMult = e.isDino ? 0.75 : e.isMiniBoss ? 0.8 : 0.45;
+        moveMult = e.isDino ? 0.85 : e.isMiniBoss ? 0.8 : 0.45;
       }
 
       if (moveMult > 0) {
@@ -3328,6 +3332,16 @@ export class GameEngine {
         e.walkPhase += dt * (e.isDino ? 8 : 7);
       }
 
+      // Final Mega-Boss Dinosaur Skills (Dragon-Breath Barrage + T-Rex Charge!)
+      if (e.isDino && !isFrozen && dist < 880) {
+        const tier = e.dinoTier ?? 1;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 3.2) - dt;
+        if (e.bossSkillTimer <= 0) {
+          e.bossSkillTimer = Math.max(2.2, 3.6 - (tier - 1) * 0.25);
+          this.triggerDinoBossSkill(e, dx, dy, dist);
+        }
+      }
+
       // Challenging Mini-Boss Special Skills (Bullet-Hell Rings, Dash Lunge, Guard Summons!)
       if (e.isMiniBoss && !isFrozen && dist < 760) {
         e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt;
@@ -3361,7 +3375,13 @@ export class GameEngine {
             this.damageEnemy(e, 70 * dt * 10, '#facc15');
           }
         } else if (this.hurtIFrames <= 0) {
-          this.handlePlayerHit(false);
+          if (e.isDino) {
+            const tier = e.dinoTier ?? 1;
+            const dinoDmg = 3 + (tier - 1);
+            this.handlePlayerHit(false, dinoDmg, `被大Boss【恐龍 Lv.${tier}】重擊倒下！`);
+          } else {
+            this.handlePlayerHit(false, 1);
+          }
         }
       }
 
@@ -3370,6 +3390,61 @@ export class GameEngine {
     }
 
     this.enemies = alive;
+  }
+
+  private triggerDinoBossSkill(e: Enemy, dx: number, dy: number, dist: number) {
+    const tier = e.dinoTier ?? 1;
+    e.bossSkillCount = (e.bossSkillCount ?? 0) + 1;
+    const aim = Math.atan2(dy, dx);
+
+    if (e.bossSkillCount % 2 === 1) {
+      // Skill 1: Ancient Dragon-Breath Ring (deals -2 HP per hit!)
+      const count = Math.min(20, 12 + tier * 2);
+      const spd = 265 + tier * 18;
+      for (let i = 0; i < count; i++) {
+        const a = aim + (Math.PI * 2 * i) / count;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          radius: 10,
+          color: '#ef4444',
+          life: 3.4,
+          damage: 2,
+        });
+      }
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 20,
+        maxRadius: 210,
+        color: '#ef4444',
+        life: 0.48,
+        maxLife: 0.48,
+      });
+      this.addFloatingText(e.x, e.y - e.radius - 16, '🔥 遠古龍息！', '#f87171', 15);
+    } else {
+      // Skill 2: T-Rex Heavy Charge Lunge + 8-way ember burst (deals -2 HP per ember!)
+      const lunge = Math.min(145, Math.max(0, dist - 75));
+      e.x += Math.cos(aim) * lunge;
+      e.y += Math.sin(aim) * lunge;
+      for (let i = 0; i < 8; i++) {
+        const a = aim + (Math.PI * 2 * i) / 8;
+        this.enemyBullets.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * (240 + tier * 15),
+          vy: Math.sin(a) * (240 + tier * 15),
+          radius: 9,
+          color: '#fb923c',
+          life: 2.8,
+          damage: 2,
+        });
+      }
+      this.spawnBurst(e.x, e.y, '#ef4444', 18);
+      this.addFloatingText(e.x, e.y - e.radius - 16, '💨 霸王衝鋒！', '#fde047', 15);
+    }
   }
 
   private triggerMiniBossSkill(e: Enemy, dx: number, dy: number, dist: number) {
@@ -3564,7 +3639,8 @@ export class GameEngine {
       }
       if (Math.hypot(b.x - this.playerX, b.y - this.playerY) <= b.radius + 14) {
         if (this.invincibleTimer <= 0 && this.hurtIFrames <= 0) {
-          this.handlePlayerHit(false);
+          const dmg = b.damage ?? 1;
+          this.handlePlayerHit(false, dmg, dmg > 1 ? '被大Boss恐龍龍息重創倒下！' : undefined);
         }
         continue;
       }
@@ -3573,7 +3649,7 @@ export class GameEngine {
     this.enemyBullets = alive;
   }
 
-  private handlePlayerHit(instantKill: boolean) {
+  private handlePlayerHit(instantKill: boolean, damage = 1, customReason?: string) {
     if (this.gameOver) return;
 
     if (instantKill) {
@@ -3592,10 +3668,17 @@ export class GameEngine {
     }
 
     const defPct = this.getDefensePct();
-    this.hp = Math.max(0, this.hp - 1);
+    const dmg = Math.max(1, Math.round(damage));
+    this.hp = Math.max(0, this.hp - dmg);
     this.hurtIFrames = 0.45 + defPct * 0.022;
     soundEngine.playHurt();
-    this.addFloatingText(this.playerX, this.playerY - 26, '-1 ♥', '#ef4444', 16);
+    this.addFloatingText(
+      this.playerX,
+      this.playerY - 28,
+      dmg > 1 ? `💥 -${dmg} ♥` : '-1 ♥',
+      dmg > 1 ? '#f87171' : '#ef4444',
+      dmg > 1 ? 20 : 16
+    );
 
     if (this.hp <= 0) {
       if (this.revivesLeft > 0) {
@@ -3607,7 +3690,7 @@ export class GameEngine {
         this.consumeReviveTotem(reviveIdx, '✨ 復活圖騰發動！重獲新生！');
         return;
       }
-      this.triggerGameOver('血量歸零，倒在像素怪物海之中！');
+      this.triggerGameOver(customReason ?? '血量歸零，倒在像素怪物海之中！');
     }
   }
 
@@ -3701,10 +3784,10 @@ export class GameEngine {
     if (e.isDino) {
       this.dinoKilled = true;
       const tier = e.dinoTier ?? 1;
-      const bonus = 500 * this.stageId * tier;
+      const bonus = 800 * this.stageId * tier;
       this.gold += bonus;
       soundEngine.playVictory();
-      this.showBanner(`🦖 屠龍成功！擊殺【恐龍 Lv.${tier}】獲得屠龍賞金 +${bonus}G！`, 5);
+      this.showBanner(`🦖 屠龍成功！擊殺大Boss【恐龍 Lv.${tier}】獲得屠龍賞金 +${bonus}G！`, 5);
       return;
     }
 
