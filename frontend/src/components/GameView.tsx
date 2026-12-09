@@ -4,7 +4,9 @@ import { soundEngine } from '../game/audio';
 import {
   canFuseWeapons,
   CHARACTERS,
+  findSuperFusionResult,
   ITEMS,
+  MAX_BASE_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
   STAGE_DURATION_SECONDS,
   STAGES,
@@ -583,6 +585,36 @@ export const GameView: React.FC<Props> = ({
                     const itemsFull = hud.items.every((slot) => slot !== null);
                     const partnerName =
                       !ch.isBonusGold && !ch.isItem && w?.pairPartnerId ? WEAPONS[w.pairPartnerId]?.name : null;
+                    const ownedPartner =
+                      !ch.isBonusGold && !ch.isItem && w?.pairPartnerId
+                        ? hud.weapons.find((ow) => ow.id === w.pairPartnerId)
+                        : undefined;
+                    const superId = ownedPartner ? findSuperFusionResult(ch.weaponId, ownedPartner.id) : null;
+                    const superName = superId ? WEAPONS[superId]?.name : null;
+                    const readyToFuseNow = Boolean(
+                      ownedPartner &&
+                        ownedPartner.level >= MAX_BASE_WEAPON_LEVEL &&
+                        ch.displayLevel >= MAX_BASE_WEAPON_LEVEL
+                    );
+
+                    const cardBg = readyToFuseNow
+                      ? '#3d243b'
+                      : ownedPartner
+                      ? '#31233f'
+                      : ch.isUpgrade
+                      ? '#2d3952'
+                      : ch.isItem
+                      ? '#283635'
+                      : '#252c3d';
+                    const cardBorder = readyToFuseNow
+                      ? '#facc15'
+                      : ownedPartner
+                      ? '#f472b6'
+                      : ch.isUpgrade
+                      ? '#facc15'
+                      : ch.isItem
+                      ? '#34d399'
+                      : '#0c0e14';
 
                     return (
                       <div
@@ -592,8 +624,13 @@ export const GameView: React.FC<Props> = ({
                         style={{
                           padding: '9px 10px',
                           cursor: 'pointer',
-                          background: ch.isUpgrade ? '#2d3952' : ch.isItem ? '#283635' : '#252c3d',
-                          borderColor: ch.isUpgrade ? '#facc15' : ch.isItem ? '#34d399' : '#0c0e14',
+                          background: cardBg,
+                          borderColor: cardBorder,
+                          boxShadow: readyToFuseNow
+                            ? '0 0 0 1px rgba(250, 204, 21, 0.45)'
+                            : ownedPartner
+                            ? '0 0 0 1px rgba(244, 114, 182, 0.35)'
+                            : undefined,
                           display: 'flex',
                           alignItems: 'center',
                           textAlign: 'left',
@@ -687,14 +724,29 @@ export const GameView: React.FC<Props> = ({
                                 >
                                   {w.name}
                                 </span>
-                                <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047', flexShrink: 0 }}>
-                                  {ch.isUpgrade ? `⬆L${ch.displayLevel}` : `NEW`}
-                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                  {ownedPartner && (
+                                    <span
+                                      style={{
+                                        fontSize: 10,
+                                        fontWeight: 900,
+                                        color: readyToFuseNow ? '#422006' : '#fdf2f8',
+                                        background: readyToFuseNow ? '#facc15' : '#db2777',
+                                        padding: '1px 5px',
+                                      }}
+                                    >
+                                      {readyToFuseNow ? '🔥可立即融合' : '⚡可融合'}
+                                    </span>
+                                  )}
+                                  <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047' }}>
+                                    {ch.isUpgrade ? `⬆L${ch.displayLevel}` : `NEW`}
+                                  </span>
+                                </div>
                               </div>
                               <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
                                 【{w.pairGroup}】⏱{w.baseCooldown.toFixed(1)}s
                               </div>
-                              {partnerName && (
+                              {partnerName && !ownedPartner && (
                                 <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 1 }}>
                                   🔗 搭檔：{partnerName}
                                 </div>
@@ -713,19 +765,47 @@ export const GameView: React.FC<Props> = ({
                               >
                                 {w.description}
                               </div>
-                              {ch.isUpgrade && (
+                              {(ownedPartner || ch.isUpgrade) && (
                                 <div
                                   style={{
-                                    display: 'inline-block',
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    gap: 4,
                                     marginTop: 4,
-                                    padding: '1px 6px',
-                                    background: '#854d0e',
-                                    color: '#fef08a',
-                                    fontSize: 10.5,
-                                    fontWeight: 800,
                                   }}
                                 >
-                                  ⬆ 強化現有武器至 Lv.{ch.displayLevel}
+                                  {ownedPartner && (
+                                    <div
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '2px 6px',
+                                        background: readyToFuseNow ? '#a16207' : '#831843',
+                                        border: `1px solid ${readyToFuseNow ? '#facc15' : '#f472b6'}`,
+                                        color: readyToFuseNow ? '#fef08a' : '#fbcfe8',
+                                        fontSize: 10.5,
+                                        fontWeight: 900,
+                                        lineHeight: 1.25,
+                                      }}
+                                    >
+                                      {readyToFuseNow
+                                        ? `🔥 選取即達雙 Lv.5！可與【${partnerName}】融合超武${superName ? `「${superName}」` : ''}`
+                                        : `⚡ 可與已持有【${partnerName} L${ownedPartner.level}】融合超武${superName ? `「${superName}」` : ''}（雙 Lv.5）`}
+                                    </div>
+                                  )}
+                                  {ch.isUpgrade && (
+                                    <div
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '2px 6px',
+                                        background: '#854d0e',
+                                        color: '#fef08a',
+                                        fontSize: 10.5,
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      ⬆ 強化現有武器至 Lv.{ch.displayLevel}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
