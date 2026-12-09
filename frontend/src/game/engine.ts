@@ -5448,7 +5448,7 @@ export class GameEngine {
     }
 
     // Compact Semi-Transparent Bottom-Right Mini-Map Radar (Shows Map Shape, Seasons, Bosses, Campfires, Portals, Secrets!)
-    const mmSize = 110;
+    const mmSize = w < 640 ? 94 : w < 1100 ? 124 : 138;
     const mmX = w - mmSize - 12;
     const mmY = h - mmSize - 12;
     const mmRange = 2200; // wider world radius shown on radar to visualize Cross / Corridor / X / Grid / Ring!

@@ -60,6 +60,9 @@ export const GameView: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
 
   const actualStageId = restoredState ? restoredState.stageId : stageId;
   const actualCharId = restoredState ? restoredState.characterId : characterId;
@@ -90,6 +93,7 @@ export const GameView: React.FC<Props> = ({
     const resize = () => {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
+      setViewportWidth(window.innerWidth);
     };
     resize();
     window.addEventListener('resize', resize);
@@ -176,6 +180,32 @@ export const GameView: React.FC<Props> = ({
 
   const stageDef = STAGES[actualStageId - 1] || STAGES[0];
 
+  // Responsive HUD sizing: scales smoothly across Phone (<640px), iPad/Tablet (640-1099px), and Desktop (1100px+)!
+  const isPhone = viewportWidth < 640;
+  const isTablet = viewportWidth >= 640 && viewportWidth < 1100;
+  const hpBoxWidth = isPhone
+    ? Math.max(126, Math.min(185, Math.round(viewportWidth * 0.35)))
+    : isTablet
+    ? Math.round(170 + ((viewportWidth - 640) / 460) * 60)
+    : Math.min(265, Math.round(230 + (viewportWidth - 1100) * 0.08));
+  const hpFontSize = isPhone ? 11 : isTablet ? 13 : 15;
+  const subFontSize = isPhone ? 9.5 : isTablet ? 11 : 12.5;
+  const hpBarH = isPhone ? 7 : isTablet ? 10 : 12;
+  const xpBarH = isPhone ? 4 : isTablet ? 5 : 6;
+  const timerFontSize = isPhone ? 15 : isTablet ? 18 : 21;
+  const slotSize = isPhone
+    ? Math.max(33, Math.min(41, Math.floor((viewportWidth - 36) / 10.6)))
+    : isTablet
+    ? Math.round(42 + ((viewportWidth - 640) / 460) * 10)
+    : Math.min(58, Math.round(52 + (viewportWidth - 1100) * 0.015));
+  const slotH = slotSize + (isPhone ? 3 : 5);
+  const iconSize = Math.max(21, Math.round(slotSize * 0.66));
+  const slotLvFont = isPhone ? 8.5 : isTablet ? 10 : 11.5;
+  const slotGap = isPhone ? 3 : isTablet ? 4 : 5;
+  const btnPad = isPhone ? '4px 6px' : isTablet ? '6px 9px' : '7px 11px';
+  const btnFont = isPhone ? 11 : isTablet ? 13 : 14.5;
+  const bannerTop = isPhone ? 96 : isTablet ? 74 : 80;
+
   return (
     <div
       style={{
@@ -193,36 +223,48 @@ export const GameView: React.FC<Props> = ({
 
       {hud && (
         <>
-          {/* Ultra-Slim Top HUD Bar (6 weapon slots, compact HP/XP, season badge, zero clutter!) */}
+          {/* Responsive Top HUD Bar (scales HP bar, 6 weapon slots & 3 item slots cleanly across Phone / iPad / Desktop!) */}
           <div
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
               right: 0,
-              background: 'rgba(12, 16, 24, 0.78)',
+              background: 'rgba(12, 16, 24, 0.8)',
               borderBottom: '2px solid #0c0e14',
-              padding: '3px 8px',
+              paddingTop: 'max(4px, env(safe-area-inset-top))',
+              paddingBottom: isPhone ? 4 : 6,
+              paddingLeft: 'max(8px, env(safe-area-inset-left))',
+              paddingRight: 'max(8px, env(safe-area-inset-right))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 6,
+              gap: isPhone ? 5 : 10,
               flexWrap: 'wrap',
               zIndex: 10,
             }}
           >
-            {/* Left: Ultra-Slim HP / XP / Gold / Kills + Lin Enyu Ult */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <div style={{ width: 124 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontWeight: 900, lineHeight: 1.1 }}>
+            {/* Left: Responsive HP / XP / Gold / Kills + Lin Enyu Ult */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: isPhone ? 5 : 8 }}>
+              <div style={{ width: hpBoxWidth }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'baseline',
+                    fontSize: hpFontSize,
+                    fontWeight: 900,
+                    lineHeight: 1.15,
+                  }}
+                >
                   <span style={{ color: CHARACTERS[actualCharId].primaryColor }}>
                     {CHARACTERS[actualCharId].name} L{hud.level}
                   </span>
-                  <span style={{ color: '#ef4444' }}>
+                  <span style={{ color: '#f87171' }}>
                     ♥{hud.hp}/{hud.maxHp}
                   </span>
                 </div>
-                <div style={{ height: 5, background: '#111827', border: '1px solid #000', marginTop: 2 }}>
+                <div style={{ height: hpBarH, background: '#111827', border: '1px solid #000', marginTop: 2 }}>
                   <div
                     style={{
                       width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100))}%`,
@@ -231,7 +273,7 @@ export const GameView: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <div style={{ height: 3, background: '#111827', marginTop: 1 }}>
+                <div style={{ height: xpBarH, background: '#111827', marginTop: 1.5 }}>
                   <div
                     style={{
                       width: `${Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100))}%`,
@@ -240,7 +282,7 @@ export const GameView: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <div style={{ display: 'flex', gap: 5, fontSize: 9, marginTop: 1, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: isPhone ? 5 : 7, fontSize: subFontSize, marginTop: 2, flexWrap: 'wrap' }}>
                   <span style={{ color: '#facc15', fontWeight: 800 }}>🪙{hud.gold}</span>
                   <span style={{ color: '#cbd5e1' }}>💀{hud.kills}</span>
                   {hud.secretsFound > 0 && (
@@ -267,7 +309,7 @@ export const GameView: React.FC<Props> = ({
                   className={`mc-btn ${hud.ultCooldown <= 0 ? 'mc-btn-cyan' : ''}`}
                   disabled={hud.ultCooldown > 0}
                   onClick={() => engineRef.current?.triggerUltimate()}
-                  style={{ padding: '3px 6px', fontSize: 10, lineHeight: 1.15 }}
+                  style={{ padding: btnPad, fontSize: btnFont, lineHeight: 1.15 }}
                   title="點擊或按空白鍵施放林恩宇大招"
                 >
                   {hud.ultCooldown <= 0 ? '😭大招' : `😭${hud.ultCooldown.toFixed(0)}s`}
@@ -275,21 +317,27 @@ export const GameView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Center: Compact Timer + Season + Wave */}
+            {/* Center: Responsive Timer + Season + Wave / Boss */}
             <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4 }}>
                 <span
                   style={{
-                    fontSize: 15,
+                    fontSize: timerFontSize,
                     fontWeight: 900,
                     color: hud.dinoActive ? '#fca5a5' : '#f8fafc',
                   }}
                 >
                   {formatClock(hud.elapsedSeconds)}
                 </span>
-                <span style={{ fontSize: 10, color: '#94a3b8' }}>/{formatClock(STAGE_DURATION_SECONDS)}</span>
+                <span style={{ fontSize: subFontSize, color: '#94a3b8' }}>/{formatClock(STAGE_DURATION_SECONDS)}</span>
               </div>
-              <div style={{ fontSize: 10, color: hud.dinoActive ? '#f87171' : hud.bossName ? '#c084fc' : '#fde047', fontWeight: 800 }}>
+              <div
+                style={{
+                  fontSize: subFontSize,
+                  color: hud.dinoActive ? '#f87171' : hud.bossName ? '#c084fc' : '#fde047',
+                  fontWeight: 800,
+                }}
+              >
                 {hud.dinoActive && hud.dinoCount > 0
                   ? `🦖恐龍×${hud.dinoCount} HP:${hud.dinoHp}`
                   : hud.dinoActive
@@ -307,7 +355,15 @@ export const GameView: React.FC<Props> = ({
                     }・W${hud.waveTier}`}
               </div>
               {hud.bossName && hud.bossMaxHp > 0 && (
-                <div style={{ height: 4, background: '#111827', width: 130, margin: '2px auto 0', border: '1px solid #000' }}>
+                <div
+                  style={{
+                    height: isPhone ? 4 : 6,
+                    background: '#111827',
+                    width: isPhone ? 120 : 165,
+                    margin: '2px auto 0',
+                    border: '1px solid #000',
+                  }}
+                >
                   <div
                     style={{
                       width: `${Math.max(0, Math.min(100, (hud.bossHp / hud.bossMaxHp) * 100))}%`,
@@ -319,10 +375,19 @@ export const GameView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Right: Compact 6 Weapon Slots + Compact 3 Item Slots + Mini Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-              {/* 6 Compact Clickable Weapon Slots */}
-              <div style={{ display: 'flex', gap: 3 }}>
+            {/* Right: Responsive 6 Weapon Slots + 3 Item Slots + Controls */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: isPhone ? 4 : 7,
+                flexWrap: 'wrap',
+                justifyContent: isPhone ? 'space-between' : 'flex-end',
+                width: isPhone ? '100%' : 'auto',
+              }}
+            >
+              {/* 6 Adaptive Clickable Weapon Slots */}
+              <div style={{ display: 'flex', gap: slotGap }}>
                 {Array.from({ length: MAX_WEAPON_SLOTS }).map((_, i) => {
                   const w = hud.weapons[i];
                   const isSelected = selectedWeaponIdx === i;
@@ -353,8 +418,8 @@ export const GameView: React.FC<Props> = ({
                           : '空武器格（最多6格，同組專屬兩兩融合）'
                       }
                       style={{
-                        width: 30,
-                        height: 32,
+                        width: slotSize,
+                        height: slotH,
                         background: isSelected ? '#3b4d70' : '#151924',
                         border: `2px solid ${
                           isSelected
@@ -376,10 +441,10 @@ export const GameView: React.FC<Props> = ({
                     >
                       {w ? (
                         <>
-                          <PixelPortrait kind="weapon" id={w.id} size={20} />
+                          <PixelPortrait kind="weapon" id={w.id} size={iconSize} />
                           <div
                             style={{
-                              fontSize: 8,
+                              fontSize: slotLvFont,
                               fontWeight: 900,
                               color: w.level >= 10 ? '#facc15' : '#e2e8f0',
                               lineHeight: 0.95,
@@ -404,12 +469,12 @@ export const GameView: React.FC<Props> = ({
                             <div
                               style={{
                                 position: 'absolute',
-                                bottom: -9,
+                                bottom: -10,
                                 background: isSuperFuse ? '#ec4899' : '#eab308',
                                 color: '#111',
-                                fontSize: 7,
+                                fontSize: isPhone ? 8 : 9,
                                 fontWeight: 900,
-                                padding: '0 2px',
+                                padding: '0 3px',
                                 zIndex: 5,
                               }}
                             >
@@ -418,15 +483,15 @@ export const GameView: React.FC<Props> = ({
                           )}
                         </>
                       ) : (
-                        <span style={{ fontSize: 8, color: '#475569' }}>{i + 1}</span>
+                        <span style={{ fontSize: slotLvFont, color: '#475569' }}>{i + 1}</span>
                       )}
                     </div>
                   );
                 })}
               </div>
 
-              {/* 3 Compact Clickable Item Slots */}
-              <div style={{ display: 'flex', gap: 3, borderLeft: '1px solid #334155', paddingLeft: 5 }}>
+              {/* 3 Adaptive Clickable Item Slots */}
+              <div style={{ display: 'flex', gap: slotGap, borderLeft: '1px solid #334155', paddingLeft: isPhone ? 4 : 6 }}>
                 {[0, 1, 2].map((i) => {
                   const itemId = hud.items[i];
                   return (
@@ -435,8 +500,8 @@ export const GameView: React.FC<Props> = ({
                       onClick={() => engineRef.current?.useItemSlot(i)}
                       title={itemId ? `${ITEMS[itemId].name}：${ITEMS[itemId].description}` : '空道具格 [1/2/3]'}
                       style={{
-                        width: 30,
-                        height: 32,
+                        width: slotSize,
+                        height: slotH,
                         background: '#151924',
                         border: `2px solid ${itemId ? ITEMS[itemId].color : '#334155'}`,
                         display: 'flex',
@@ -447,24 +512,24 @@ export const GameView: React.FC<Props> = ({
                         position: 'relative',
                       }}
                     >
-                      <span style={{ position: 'absolute', top: 0, left: 2, fontSize: 7, color: '#94a3b8' }}>
+                      <span style={{ position: 'absolute', top: 1, left: 2, fontSize: isPhone ? 7.5 : 9, color: '#94a3b8' }}>
                         {i + 1}
                       </span>
                       {itemId ? (
-                        <PixelPortrait kind="item" id={itemId} size={20} />
+                        <PixelPortrait kind="item" id={itemId} size={iconSize} />
                       ) : (
-                        <span style={{ fontSize: 8, color: '#475569' }}>空</span>
+                        <span style={{ fontSize: slotLvFont, color: '#475569' }}>空</span>
                       )}
                     </div>
                   );
                 })}
               </div>
 
-              {/* Mini Controls (Speed, Codex, BGM toggle, SFX toggle, Pause) */}
-              <div style={{ display: 'flex', gap: 3 }}>
+              {/* Adaptive Mini Controls (Speed, Codex, BGM toggle, SFX toggle, Pause) */}
+              <div style={{ display: 'flex', gap: isPhone ? 3 : 4 }}>
                 <button
                   className="mc-btn"
-                  style={{ padding: '3px 6px', fontSize: 10 }}
+                  style={{ padding: btnPad, fontSize: btnFont }}
                   onClick={() => engineRef.current?.toggleSpeed()}
                   title="切換倍速"
                 >
@@ -472,7 +537,7 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn mc-btn-cyan"
-                  style={{ padding: '3px 6px', fontSize: 10 }}
+                  style={{ padding: btnPad, fontSize: btnFont }}
                   onClick={() => {
                     engineRef.current?.setPaused(true);
                     setShowCodex(true);
@@ -483,7 +548,7 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn"
-                  style={{ padding: '3px 6px', fontSize: 10, opacity: bgmMuted ? 0.55 : 1 }}
+                  style={{ padding: btnPad, fontSize: btnFont, opacity: bgmMuted ? 0.55 : 1 }}
                   onClick={() => setBgmMuted(soundEngine.toggleBgm())}
                   title={bgmMuted ? '開啟背景音樂' : '關閉背景音樂'}
                 >
@@ -491,7 +556,7 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn"
-                  style={{ padding: '3px 6px', fontSize: 10, opacity: sfxMuted ? 0.55 : 1 }}
+                  style={{ padding: btnPad, fontSize: btnFont, opacity: sfxMuted ? 0.55 : 1 }}
                   onClick={() => setSfxMuted(soundEngine.toggleSfx())}
                   title={sfxMuted ? '開啟音效' : '關閉音效'}
                 >
@@ -499,7 +564,7 @@ export const GameView: React.FC<Props> = ({
                 </button>
                 <button
                   className="mc-btn mc-btn-gold"
-                  style={{ padding: '3px 7px', fontSize: 10 }}
+                  style={{ padding: btnPad, fontSize: btnFont }}
                   onClick={() => engineRef.current?.setPaused(!hud.paused)}
                 >
                   ⏸
@@ -508,23 +573,23 @@ export const GameView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Center Banner Notification (below slim top bar) */}
+          {/* Center Banner Notification (below adaptive top bar) */}
           {hud.bannerMessage && (
             <div
               style={{
                 position: 'absolute',
-                top: 48,
+                top: bannerTop,
                 left: '50%',
                 transform: 'translateX(-50%)',
                 background: 'rgba(15, 23, 42, 0.9)',
                 border: '2px solid #facc15',
-                padding: '5px 14px',
+                padding: isPhone ? '4px 10px' : '6px 16px',
                 fontWeight: 900,
-                fontSize: 13,
+                fontSize: isPhone ? 12 : isTablet ? 14 : 15,
                 color: '#fef08a',
                 pointerEvents: 'none',
                 textAlign: 'center',
-                maxWidth: '90vw',
+                maxWidth: '92vw',
                 zIndex: 12,
               }}
             >
