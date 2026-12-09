@@ -150,6 +150,70 @@ export const CHARACTER_LIST: CharacterDef[] = [
   CHARACTERS.uncle_lanzai,
 ];
 
+// === Family & Friends Duo Synergy System ===
+export function getPairSynergy(
+  a: CharacterId,
+  b: CharacterId
+): import('./types').SynergyDef {
+  const pair = new Set<CharacterId>([a, b]);
+  const isUncle = (id: CharacterId) => id.startsWith('uncle_');
+  const isParent = (id: CharacterId) => id === 'lin_dad' || id === 'lin_mom';
+  const isBro = (id: CharacterId) => id === 'lin_salmon' || id === 'lin_enyu';
+
+  if (pair.has('lin_salmon') && pair.has('lin_enyu')) {
+    return {
+      id: 'brothers_bond',
+      name: '兄弟同心',
+      icon: '🤝',
+      color: '#38bdf8',
+      description: '全武器暴擊率 +15%，林恩宇大招冷卻 -3 秒！',
+    };
+  }
+  if (pair.has('lin_dad') && pair.has('lin_mom')) {
+    return {
+      id: 'parents_might',
+      name: '父母威嚴',
+      icon: '👑',
+      color: '#f472b6',
+      description: '開局最大血量 +3♥，並展開 4 秒開局無敵護罩！',
+    };
+  }
+  if (isUncle(a) && isUncle(b)) {
+    return {
+      id: 'uncles_party',
+      name: '同學會熱炒',
+      icon: '🍻',
+      color: '#facc15',
+      description: '金錢獲取 +25%，所有武器攻擊範圍 +20%！',
+    };
+  }
+  if ((isParent(a) && isBro(b)) || (isParent(b) && isBro(a))) {
+    return {
+      id: 'family_outing',
+      name: '親子出遊',
+      icon: '👨‍👦',
+      color: '#4ade80',
+      description: '經驗值獲取 +15%，AI 夥伴攻擊速度 +35%！',
+    };
+  }
+  if ((isBro(a) && isUncle(b)) || (isBro(b) && isUncle(a))) {
+    return {
+      id: 'uncle_nephew',
+      name: '叔叔帶姪子',
+      icon: '🏀',
+      color: '#fb923c',
+      description: '移動速度 +8%，所有武器攻擊力 +8%！',
+    };
+  }
+  return {
+    id: 'old_classmates',
+    name: '老同學相挺',
+    icon: '🎉',
+    color: '#c084fc',
+    description: '開局額外獲得 +100 金幣，全武器冷卻縮短 6%！',
+  };
+}
+
 // === 24 Base Weapons (Strictly 12 Exclusive Paired Fusion Groups — No Cross-Group Fusion!) ===
 type BaseWeaponSpec = Omit<WeaponDef, 'isSuper' | 'pairPartnerId' | 'recipe'>;
 

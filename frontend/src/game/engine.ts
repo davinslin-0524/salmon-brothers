@@ -3,6 +3,7 @@ import {
   BASE_WEAPON_IDS,
   canFuseWeapons,
   CHARACTERS,
+  getPairSynergy,
   getWeaponMaxLevel,
   HIDDEN_SECRETS,
   ITEM_IDS,
@@ -23,6 +24,8 @@ import {
   ObstacleKind,
 } from './sprites';
 import {
+  BossChestEvent,
+  BossChestRewardItem,
   CharacterId,
   HiddenSecretId,
   HudSnapshot,
@@ -31,6 +34,7 @@ import {
   PlayerUpgrades,
   Season,
   SerializableMidRunState,
+  SynergyDef,
   WeaponId,
   WeaponInstance,
 } from './types';
@@ -108,6 +112,8 @@ interface Enemy {
   bossName?: string;
   bossSkillTimer?: number;
   bossSkillCount?: number;
+  isTreasureGoblin?: boolean;
+  fleeTimer?: number;
 }
 
 interface PlayerProjectile {
@@ -239,10 +245,17 @@ interface HiddenSecretNode {
   y: number;
 }
 
+interface TntBarrelNode {
+  uid: string;
+  x: number;
+  y: number;
+}
+
 interface WorldChunk {
   obstacles: Obstacle[];
   patches: TerrainPatch[];
   props: WorldProp[];
+  barrels: TntBarrelNode[];
   secret?: HiddenSecretNode;
 }
 
@@ -278,6 +291,7 @@ export class GameEngine {
   private characterId: CharacterId;
   private partnerId: CharacterId;
   private upgrades: PlayerUpgrades;
+  private synergy: SynergyDef;
   private worldSeed: number;
   private spawnSafeX = 0;
   private spawnSafeY = 0;
@@ -340,25 +354,28 @@ export class GameEngine {
 
   // Ult & Buffs
   private ultCooldown = 0;
-  private readonly ultMaxCooldown = 20;
+  private ultMaxCooldown = 20;
   private cryingAnimTimer = 0;
   private invincibleTimer = 0;
   private freezeTimer = 0;
   private revivesLeft = 0;
 
-  // Hidden Map Secrets (exploration collectibles), Campfire healing & Ender Portals
+  // Hidden Map Secrets (exploration collectibles), Campfire healing, Ender Portals & TNT Barrels
   private collectedSecrets = new Set<string>();
+  private explodedBarrels = new Set<string>();
   private secretAtkBonus = 0;
   private secretSpeedBonus = 0;
   private secretXpBonus = 0;
   private campfireHealTimer = 4;
   private portalCooldown = 0;
+  private goblinEventTimer = 115;
 
-  // Level-up & Boss Chest queue
+  // Level-up & Boss Chest Roulette queue
   private pendingLevelUps = 0;
   private rerollsLeft = 3;
   private levelUpChoices: LevelUpChoice[] | null = null;
   private levelUpTitle: string | null = null;
+  private bossChestEvent: BossChestEvent | null = null;
   private lastSeason: Season | null = null;
   private lastAnnouncedMinute = 0;
   private charPassiveTimer = 20;
@@ -405,6 +422,8 @@ export class GameEngine {
     this.characterId = config.restoredState ? config.restoredState.characterId : config.characterId;
     this.partnerId = config.restoredState ? config.restoredState.partnerId : config.partnerId;
     this.upgrades = config.upgrades;
+    this.synergy = getPairSynergy(this.characterId, this.partnerId);
+    this.ultMaxCooldown = this.synergy.id === 'brothers_bond' ? 17 : 20;
     this.worldSeed = config.restoredState?.worldSeed ?? Math.floor(Math.random() * 900000 + 10000);
 
     if (config.restoredState) {
@@ -439,7 +458,7 @@ export class GameEngine {
     const cached = this.chunkCache.get(key);
     if (cached) return cached;
 
-    const chunk: WorldChunk = { obstacles: [], patches: [], props: [] };
+    const chunk: WorldChunk = { obstacles: [], patches: [], props: [], barrels: [] };
     const rand = seededRandom(this.worldSeed ^ (cx * 73856093) ^ (cy * 19349663) ^ (this.stageId * 83492791));
     const baseX = cx * CHUNK_SIZE;
     const baseY = cy * CHUNK_SIZE;
@@ -595,6 +614,22 @@ export class GameEngine {
       chunk.props.push({ x: px, y: py, kind: pKind, variant: Math.floor(rand() * 3) });
     }
 
+    // 2.8 Explodable Wild TNT Barrels (~38% chance per chunk, 1-2 barrels for chain-detonation fun!)
+    if (rand() < 0.38) {
+      const bCount = rand() < 0.4 ? 2 : 1;
+      for (let bi = 0; bi < bCount; bi++) {
+        const bx = baseX + 70 + rand() * (CHUNK_SIZE - 140);
+        const by = baseY + 70 + rand() * (CHUNK_SIZE - 140);
+        const farFromSpawn = Math.hypot(bx - this.spawnSafeX, by - this.spawnSafeY) > 260;
+        const hitsObs = chunk.obstacles.some(
+          (o) => bx >= o.x - 24 && bx <= o.x + o.w + 24 && by >= o.y - 24 && by <= o.y + o.h + 24
+        );
+        if (farFromSpawn && !hitsObs) {
+          chunk.barrels.push({ uid: `tnt_${cx}_${cy}_${bi}`, x: bx, y: by });
+        }
+      }
+    }
+
     // 3. Hidden Map Secret Shrine (~14% chance per chunk, away from spawn & obstacles!)
     if (rand() < 0.14) {
       const sx = baseX + 90 + rand() * (CHUNK_SIZE - 180);
@@ -735,11 +770,15 @@ export class GameEngine {
     this.partnerX = spawnX - 48;
     this.partnerY = spawnY + 20;
 
-    const baseMaxHp = 10 + (this.upgrades.max_hp || 0);
+    const baseMaxHp = 10 + (this.upgrades.max_hp || 0) + (this.synergy.id === 'parents_might' ? 3 : 0);
     this.maxHp = baseMaxHp;
     this.hp = baseMaxHp;
+    if (this.synergy.id === 'parents_might') {
+      this.invincibleTimer = Math.max(this.invincibleTimer, 4.0);
+    }
 
-    const rawStartGold = 50 + (this.upgrades.start_gold || 0) * 30;
+    const rawStartGold =
+      50 + (this.upgrades.start_gold || 0) * 30 + (this.synergy.id === 'old_classmates' ? 100 : 0);
     this.gold = this.characterId === 'lin_dad' ? Math.round(rawStartGold * 1.2) : rawStartGold;
 
     const starterId = CHARACTERS[this.characterId].starterWeapon;
@@ -759,15 +798,17 @@ export class GameEngine {
     this.revivesLeft = Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
     this.rerollsLeft = 3;
     this.collectedSecrets.clear();
+    this.explodedBarrels.clear();
     this.secretAtkBonus = 0;
     this.secretSpeedBonus = 0;
     this.secretXpBonus = 0;
+    this.goblinEventTimer = 115;
     this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
     const startSeason = this.getSeasonAt(spawnX, spawnY);
     this.showBanner(
-      `第 ${this.stageId} 關・隨機降落於 ${SEASON_PALETTES[startSeason].label}！探索地圖尋找隱藏秘寶！`,
-      3.8
+      `${this.synergy.icon} 羈絆【${this.synergy.name}】啟動！降落於 ${SEASON_PALETTES[startSeason].label}`,
+      4.0
     );
   }
 
@@ -853,7 +894,7 @@ export class GameEngine {
       const rawDt = Math.min(0.05, Math.max(0.001, (ts - this.lastTimestamp) / 1000));
       this.lastTimestamp = ts;
 
-      if (!this.paused && !this.gameOver && !this.levelUpChoices) {
+      if (!this.paused && !this.gameOver && !this.levelUpChoices && !this.bossChestEvent) {
         const dt = rawDt * this.speedMult;
         this.update(dt);
       }
@@ -993,6 +1034,89 @@ export class GameEngine {
     this.rerollsLeft -= 1;
     soundEngine.playPickup();
     this.openLevelUpModal(this.levelUpTitle ?? undefined);
+  }
+
+  public closeBossChest() {
+    if (!this.bossChestEvent) return;
+    this.bossChestEvent = null;
+    if (this.pendingLevelUps > 0 && !this.levelUpChoices) {
+      this.openLevelUpModal();
+    }
+    this.emitHud();
+  }
+
+  private openBossChestRoulette() {
+    // 60% 1-item Gold Chest, 30% 3-item Super Chest, 10% 5-item Legendary Jackpot!
+    const roll = Math.random();
+    const tier: 1 | 3 | 5 = roll < 0.1 ? 5 : roll < 0.4 ? 3 : 1;
+    const bonusGold = tier === 5 ? 700 : tier === 3 ? 350 : 150;
+    const title =
+      tier === 5
+        ? '傳說彩虹五連大獎！全部裝備狂升！'
+        : tier === 3
+        ? '豪華三連黃金寶箱！戰力大躍進！'
+        : '黃金 Boss 寶箱開獎！';
+
+    this.gold += bonusGold;
+    const rewards: BossChestRewardItem[] = [];
+
+    for (let i = 0; i < tier; i++) {
+      const upgradeable = this.weapons.filter((w) => w.level < getWeaponMaxLevel(w.id));
+      if (upgradeable.length > 0 && (this.weapons.length >= MAX_WEAPON_SLOTS || Math.random() < 0.72)) {
+        const picked = upgradeable[Math.floor(Math.random() * upgradeable.length)];
+        const maxLv = getWeaponMaxLevel(picked.id);
+        picked.level = Math.min(maxLv, picked.level + 1);
+        rewards.push({
+          uid: nextUid('rw'),
+          kind: 'weapon_upgrade',
+          weaponId: picked.id,
+          newLevel: picked.level,
+          label: `⬆ ${WEAPONS[picked.id].name} 強化至 Lv.${picked.level}！`,
+        });
+      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
+        const ownedIds = new Set(this.weapons.map((w) => w.id));
+        const unowned = BASE_WEAPON_IDS.filter((id) => !ownedIds.has(id));
+        if (unowned.length > 0) {
+          const newId = unowned[Math.floor(Math.random() * unowned.length)];
+          this.weapons.push({
+            uid: nextUid('w'),
+            id: newId,
+            level: 1,
+            cooldownTimer: 0.1,
+            maxCooldown: WEAPONS[newId]?.baseCooldown ?? 1.0,
+          });
+          this.discoveredWeapons.add(newId);
+          rewards.push({
+            uid: nextUid('rw'),
+            kind: 'weapon_new',
+            weaponId: newId,
+            newLevel: 1,
+            label: `✨ 獲得新武器【${WEAPONS[newId].name}】Lv.1！`,
+          });
+        } else {
+          this.rerollsLeft += 1;
+          rewards.push({
+            uid: nextUid('rw'),
+            kind: 'reroll',
+            amount: 1,
+            label: '🔄 免費重選次數 +1！',
+          });
+        }
+      } else {
+        const extraG = 160;
+        this.gold += extraG;
+        rewards.push({
+          uid: nextUid('rw'),
+          kind: 'gold',
+          amount: extraG,
+          label: `🪙 滿級武器轉換：+${extraG} 金幣！`,
+        });
+      }
+    }
+
+    soundEngine.playBossChest();
+    this.bossChestEvent = { tier, title, bonusGold, rewards };
+    this.emitHud();
   }
 
   private applyImmediateItem(itemId: ItemId) {
@@ -1263,6 +1387,7 @@ export class GameEngine {
       mult += 0.1;
     }
     if (this.partnerId === 'uncle_lanzai') mult += 0.05;
+    if (this.synergy.id === 'uncle_nephew') mult += 0.08;
     return mult;
   }
 
@@ -1274,6 +1399,7 @@ export class GameEngine {
       charMult += 0.1;
     }
     if (this.partnerId === 'uncle_jianda') charMult += 0.05;
+    if (this.synergy.id === 'uncle_nephew') charMult += 0.08;
     return 225 * (1 + Math.min(15, this.upgrades.move_speed || 0) * 0.01) * charMult;
   }
 
@@ -1283,7 +1409,8 @@ export class GameEngine {
 
   private getXpMult(): number {
     const partnerBonus = this.partnerId === 'lin_salmon' ? 0.1 : 0;
-    return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus;
+    const synBonus = this.synergy.id === 'family_outing' ? 0.15 : 0;
+    return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus + synBonus;
   }
 
   private updateHiddenSecrets(dt: number) {
@@ -1564,11 +1691,49 @@ export class GameEngine {
     this.updateEnemies(dt);
     this.updateEnemyBullets(dt);
 
+    // Random Event: Fleeing Golden Slime King (逃跑黃金史萊姆王) every ~125s!
+    this.goblinEventTimer -= dt;
+    if (this.goblinEventTimer <= 0 && !this.dinoActive) {
+      this.goblinEventTimer = 125;
+      this.spawnTreasureGoblin();
+    }
+
     // Switch to Epic Boss Battle BGM whenever a Mini-Boss or Dinosaur is active!
     const hasBossAlive = this.enemies.some((e) => e.isMiniBoss || e.isDino);
     soundEngine.setBossBgm(hasBossAlive);
     this.updatePickups(dt);
     this.updateEffects(dt);
+  }
+
+  private spawnTreasureGoblin() {
+    const ang = Math.random() * Math.PI * 2;
+    const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 320));
+    const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 320));
+    const maxHp = Math.round((320 + this.level * 55) * (STAGES[this.stageId - 1]?.difficultyMult ?? 1));
+    this.enemies.push({
+      id: this.enemyIdCounter++,
+      kind: 'slime',
+      x: sx,
+      y: sy,
+      vx: 0,
+      vy: 0,
+      radius: 24,
+      hp: maxHp,
+      maxHp,
+      speed: 152,
+      xpValue: 110,
+      goldChance: 1.0,
+      shootTimer: 99,
+      slowTimer: 0,
+      hurtTimer: 0,
+      walkPhase: 0,
+      facingRight: true,
+      isElite: true,
+      isTreasureGoblin: true,
+      fleeTimer: 28,
+    });
+    soundEngine.playCoin();
+    this.showBanner('💰 突發事件！【逃跑黃金史萊姆王】現身！28 秒內追殺可獲得大量金幣＋重選次數！', 4.5);
   }
 
   private updatePlayer(dt: number) {
@@ -1933,8 +2098,9 @@ export class GameEngine {
       if (w.cooldownTimer <= 0) {
         // Modest steady cooldown improvement per level with strict floor
         const cdScale = Math.max(0.62, 1 - (w.level - 1) * 0.04);
+        const synCdMult = this.synergy.id === 'old_classmates' ? 0.94 : 1;
         const minCd = def.isSuper ? 0.9 : 0.65;
-        const cd = Math.max(minCd, def.baseCooldown * cdScale);
+        const cd = Math.max(minCd, def.baseCooldown * cdScale * synCdMult);
         this.fireWeapon(w);
         w.maxCooldown = cd;
         w.cooldownTimer = cd;
@@ -1947,7 +2113,8 @@ export class GameEngine {
     if (!def) return;
     const lvMult = 1 + (w.level - 1) * 0.14;
     const dmg = Math.round(def.baseDamage * lvMult * this.getAttackMult());
-    const target = this.findNearestEnemy(this.playerX, this.playerY, def.range + 220 + w.level * 22);
+    const rangeMult = this.synergy.id === 'uncles_party' ? 1.2 : 1;
+    const target = this.findNearestEnemy(this.playerX, this.playerY, (def.range + 220 + w.level * 22) * rangeMult);
     const baseAngle = target
       ? Math.atan2(target.y - this.playerY, target.x - this.playerX)
       : this.playerFacingRight
@@ -2679,11 +2846,31 @@ export class GameEngine {
         }
       }
 
+      // Detonate wild TNT barrels if projectile passes near one!
+      if (this.checkBarrelDetonation(p.x, p.y, p.radius + 14)) {
+        consumed = true;
+      }
+
       if (!consumed && p.life > 0) {
         alive.push(p);
       }
     }
     this.projectiles = alive.concat(spawned);
+  }
+
+  private checkBarrelDetonation(x: number, y: number, hitRadius: number): boolean {
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const b of ch.barrels) {
+      if (this.explodedBarrels.has(b.uid)) continue;
+      if (Math.hypot(b.x - x, b.y - y) <= hitRadius + 16) {
+        this.explodedBarrels.add(b.uid);
+        const dmg = Math.round((180 + this.level * 24) * this.getAttackMult());
+        this.addFloatingText(b.x, b.y - 24, '🧨 TNT 連鎖大爆破！', '#fde047', 16);
+        this.triggerExplosion(b.x, b.y, 230, dmg, '#f97316');
+        return true;
+      }
+    }
+    return false;
   }
 
   private triggerExplosion(x: number, y: number, radius: number, damage: number, color: string) {
@@ -2701,6 +2888,19 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
         this.damageEnemy(e, damage, color);
+      }
+    }
+    // Chain-detonate any other TNT barrels inside the blast radius!
+    const chunks = this.getNearbyChunks(x, y);
+    for (const ch of chunks) {
+      for (const b of ch.barrels) {
+        if (this.explodedBarrels.has(b.uid)) continue;
+        if (Math.hypot(b.x - x, b.y - y) <= radius) {
+          this.explodedBarrels.add(b.uid);
+          const chainDmg = Math.round((180 + this.level * 24) * this.getAttackMult());
+          this.addFloatingText(b.x, b.y - 24, '🧨 連鎖爆破！', '#fde047', 16);
+          this.triggerExplosion(b.x, b.y, 230, chainDmg, '#ef4444');
+        }
       }
     }
   }
@@ -2947,6 +3147,15 @@ export class GameEngine {
       const dist = Math.hypot(dx, dy) || 1;
       e.facingRight = dx >= 0;
 
+      // Treasure Goblin fleeing timer & escape
+      if (e.isTreasureGoblin) {
+        e.fleeTimer = (e.fleeTimer ?? 28) - dt;
+        if (e.fleeTimer <= 0) {
+          this.addFloatingText(e.x, e.y - 20, '💨 黃金史萊姆王逃跑了！', '#fde047', 14);
+          continue;
+        }
+      }
+
       // Despawn very far stragglers so fresh hordes keep surging around the player
       if (!e.isDino && !e.isElite && dist > 1150) {
         continue;
@@ -2961,8 +3170,16 @@ export class GameEngine {
 
       if (moveMult > 0) {
         const spd = e.speed * moveMult;
-        let nx = e.x + (dx / dist) * spd * dt;
-        let ny = e.y + (dy / dist) * spd * dt;
+        let dirX = dx / dist;
+        let dirY = dy / dist;
+        if (e.isTreasureGoblin) {
+          // Flee away from player while curving tangentially so it stays chaseable!
+          const fleeAng = Math.atan2(-dy, -dx) + (dist > 360 ? 1.15 : 0.45);
+          dirX = Math.cos(fleeAng);
+          dirY = Math.sin(fleeAng);
+        }
+        let nx = e.x + dirX * spd * dt;
+        let ny = e.y + dirY * spd * dt;
 
         // Lightweight neighbor separation so monsters form a dense surging wall instead of stacking on 1 point
         if (!e.isDino && i > 0) {
@@ -3329,8 +3546,9 @@ export class GameEngine {
   }
 
   private damageEnemy(e: Enemy, amount: number, color: string) {
-    // 16% Critical Hit for juicy Vampire Survivors combat feel!
-    const isCrit = Math.random() < 0.16;
+    // 16% base Critical Hit (+15% with Brothers Bond synergy!)
+    const critChance = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
+    const isCrit = Math.random() < critChance;
     const finalDmg = isCrit ? Math.round(amount * 1.65) : Math.round(amount);
     e.hp -= finalDmg;
     e.hurtTimer = isCrit ? 0.16 : 0.1;
@@ -3360,8 +3578,8 @@ export class GameEngine {
     this.spawnBurst(
       e.x,
       e.y,
-      e.isDino ? '#22c55e' : e.isMiniBoss ? '#facc15' : e.isElite ? '#fde047' : '#a3e635',
-      e.isDino ? 45 : e.isMiniBoss ? 34 : e.isElite ? 16 : 7
+      e.isDino ? '#22c55e' : e.isMiniBoss || e.isTreasureGoblin ? '#facc15' : e.isElite ? '#fde047' : '#a3e635',
+      e.isDino ? 45 : e.isMiniBoss || e.isTreasureGoblin ? 34 : e.isElite ? 16 : 7
     );
 
     if (e.isDino) {
@@ -3374,6 +3592,35 @@ export class GameEngine {
     }
 
     const stage = STAGES[this.stageId - 1] || STAGES[0];
+
+    // Random Event: Treasure Goblin Defeated -> Gold Fountain + Free Reroll!
+    if (e.isTreasureGoblin) {
+      this.rerollsLeft += 1;
+      soundEngine.playBossChest();
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 14,
+        maxRadius: 210,
+        color: '#facc15',
+        life: 0.55,
+        maxLife: 0.55,
+      });
+      for (let i = 0; i < 16; i++) {
+        const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
+        const d = 18 + Math.random() * 56;
+        this.pickups.push({
+          x: e.x + Math.cos(ang) * d,
+          y: e.y + Math.sin(ang) * d,
+          kind: 'gold',
+          value: Math.round((20 + this.level * 2) * stage.goldMult),
+          bobOffset: Math.random() * 6,
+        });
+      }
+      this.showBanner('💰 擊敗【逃跑黃金史萊姆王】！狂噴 16 枚大金幣＋免費重選 +1 次！', 4.5);
+      this.emitHud();
+      return;
+    }
 
     // 3-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest!
     if (e.isMiniBoss) {
@@ -3482,15 +3729,13 @@ export class GameEngine {
         if (p.kind === 'xp') {
           this.gainXp(Math.round(p.value * this.getXpMult()));
         } else if (p.kind === 'gold') {
-          this.gold += p.value;
+          const goldVal = this.synergy.id === 'uncles_party' ? Math.round(p.value * 1.25) : p.value;
+          this.gold += goldVal;
           soundEngine.playCoin();
-          this.addFloatingText(this.playerX, this.playerY - 22, `+${p.value}G`, '#fde047', 12);
+          this.addFloatingText(this.playerX, this.playerY - 22, `+${goldVal}G`, '#fde047', 12);
         } else if (p.kind === 'weapon_chest') {
-          soundEngine.playBossChest();
-          this.pendingLevelUps += 1;
-          if (!this.levelUpChoices) {
-            this.openLevelUpModal('🎁 小Boss 武器寶箱！免費獲得一把武器！');
-          }
+          // Trigger Vampire Survivors-style Slot-Machine Roulette Celebration (1 / 3 / 5-item jackpot)!
+          this.openBossChestRoulette();
         } else if (p.kind === 'item' && p.itemId) {
           const emptyIdx = this.items.indexOf(null);
           if (emptyIdx !== -1) {
@@ -4148,6 +4393,36 @@ export class GameEngine {
       }
     }
 
+    // 4.2 Explodable Wild TNT Barrels (Shoot or lure monsters near to trigger chain explosions!)
+    for (const ch of visibleChunks) {
+      for (const b of ch.barrels) {
+        if (this.explodedBarrels.has(b.uid)) continue;
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y + 13, 12, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#dc2626';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 2;
+        ctx.fillRect(b.x - 11, b.y - 11, 22, 22);
+        ctx.strokeRect(b.x - 11, b.y - 11, 22, 22);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(b.x - 11, b.y - 4, 22, 8);
+        ctx.fillStyle = '#111827';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('TNT', b.x, b.y + 0.5);
+        // Gentle fuse & warm spark
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(b.x + 2, b.y - 14, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // 4.5 Hidden Map Secret Shrines (Soft glowing collectible relics scattered across the 4-season world!)
     let nearestSecret: { x: number; y: number; dist: number; color: string } | null = null;
     for (const ch of visibleChunks) {
@@ -4559,6 +4834,103 @@ export class GameEngine {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Compact Semi-Transparent Bottom-Right Mini-Map Radar (Shows Seasons, Bosses, Goblin, Campfires, Portals, Secrets!)
+    const mmSize = 104;
+    const mmX = w - mmSize - 12;
+    const mmY = h - mmSize - 12;
+    const mmRange = 1450; // world radius shown on radar
+    const mmScale = (mmSize / 2) / mmRange;
+    const mmCx = mmX + mmSize / 2;
+    const mmCy = mmY + mmSize / 2;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.fillRect(mmX, mmY, mmSize, mmSize);
+    ctx.strokeRect(mmX, mmY, mmSize, mmSize);
+
+    // Clip inside minimap box
+    ctx.beginPath();
+    ctx.rect(mmX + 2, mmY + 2, mmSize - 4, mmSize - 4);
+    ctx.clip();
+
+    // Subtle 4x4 season color grid on minimap
+    const cell = (mmSize - 4) / 4;
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const sampleX = this.playerX + ((gx - 1.5) / 2) * mmRange;
+        const sampleY = this.playerY + ((gy - 1.5) / 2) * mmRange;
+        const s = this.getSeasonAt(sampleX, sampleY);
+        ctx.fillStyle =
+          s === 'spring'
+            ? 'rgba(244, 114, 182, 0.16)'
+            : s === 'summer'
+            ? 'rgba(74, 222, 128, 0.16)'
+            : s === 'autumn'
+            ? 'rgba(251, 146, 60, 0.18)'
+            : 'rgba(125, 211, 252, 0.2)';
+        ctx.fillRect(mmX + 2 + gx * cell, mmY + 2 + gy * cell, cell, cell);
+      }
+    }
+
+    // Plot nearby Campfires, Portals, Hidden Secrets & TNT Barrels from nearby chunks
+    const pCx = Math.floor(this.playerX / CHUNK_SIZE);
+    const pCy = Math.floor(this.playerY / CHUNK_SIZE);
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = this.getChunk(pCx + dx, pCy + dy);
+        for (const p of ch.patches) {
+          if (p.kind === 'campfire_pad') {
+            const rx = mmCx + (p.x + p.w / 2 - this.playerX) * mmScale;
+            const ry = mmCy + (p.y + p.h / 2 - this.playerY) * mmScale;
+            ctx.fillStyle = '#fb923c';
+            ctx.fillRect(rx - 2, ry - 2, 4, 4);
+          } else if (p.kind === 'ender_portal') {
+            const rx = mmCx + (p.x + p.w / 2 - this.playerX) * mmScale;
+            const ry = mmCy + (p.y + p.h / 2 - this.playerY) * mmScale;
+            ctx.fillStyle = '#c084fc';
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        for (const b of ch.barrels) {
+          if (this.explodedBarrels.has(b.uid)) continue;
+          const rx = mmCx + (b.x - this.playerX) * mmScale;
+          const ry = mmCy + (b.y - this.playerY) * mmScale;
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.75)';
+          ctx.fillRect(rx - 1.2, ry - 1.2, 2.4, 2.4);
+        }
+        if (ch.secret && !this.collectedSecrets.has(ch.secret.uid)) {
+          const rx = mmCx + (ch.secret.x - this.playerX) * mmScale;
+          const ry = mmCy + (ch.secret.y - this.playerY) * mmScale;
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(rx, ry, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Plot Bosses, Dino & Treasure Goblin on minimap!
+    for (const e of this.enemies) {
+      if (!e.isMiniBoss && !e.isDino && !e.isTreasureGoblin) continue;
+      const rx = mmCx + (e.x - this.playerX) * mmScale;
+      const ry = mmCy + (e.y - this.playerY) * mmScale;
+      ctx.fillStyle = e.isTreasureGoblin ? '#facc15' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(rx, ry, e.isDino ? 4.5 : 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player center dot
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(mmCx, mmCy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private emitHud() {
@@ -4595,6 +4967,8 @@ export class GameEngine {
       revivesLeft: this.revivesLeft,
       secretsFound: this.collectedSecrets.size,
       rerollsLeft: this.rerollsLeft,
+      synergy: this.synergy,
+      bossChestEvent: this.bossChestEvent,
       pendingLevelUps: this.pendingLevelUps,
       levelUpChoices: this.levelUpChoices ? [...this.levelUpChoices] : null,
       levelUpTitle: this.levelUpTitle,

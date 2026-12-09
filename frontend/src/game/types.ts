@@ -191,6 +191,30 @@ export interface LevelUpChoice {
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 
+export interface SynergyDef {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  description: string;
+}
+
+export interface BossChestRewardItem {
+  uid: string;
+  kind: 'weapon_upgrade' | 'weapon_new' | 'gold' | 'reroll';
+  weaponId?: WeaponId;
+  newLevel?: number;
+  amount?: number;
+  label: string;
+}
+
+export interface BossChestEvent {
+  tier: 1 | 3 | 5;
+  title: string;
+  bonusGold: number;
+  rewards: BossChestRewardItem[];
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -222,6 +246,8 @@ export interface HudSnapshot {
   revivesLeft: number;
   secretsFound: number;
   rerollsLeft: number;
+  synergy: SynergyDef | null;
+  bossChestEvent: BossChestEvent | null;
   pendingLevelUps: number;
   levelUpChoices: LevelUpChoice[] | null;
   levelUpTitle: string | null;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { soundEngine } from '../game/audio';
-import { CHARACTER_LIST, CHARACTERS, STAGES } from '../game/data';
+import { CHARACTER_LIST, CHARACTERS, getPairSynergy, STAGES } from '../game/data';
 import { CharacterId, PlayerProfile } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 import { UpgradeShop } from './UpgradeShop';
@@ -250,6 +250,36 @@ export const LobbyScreen: React.FC<Props> = ({
                 })}
               </div>
             </div>
+
+            {/* Live Duo Synergy Bonus Preview */}
+            {(() => {
+              const syn = getPairSynergy(selectedChar, selectedPartner);
+              return (
+                <div
+                  className="mc-panel"
+                  style={{
+                    padding: '10px 14px',
+                    borderLeft: `6px solid ${syn.color}`,
+                    background: 'rgba(30, 41, 59, 0.9)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ fontSize: 22 }}>{syn.icon}</span>
+                    <div>
+                      <div style={{ fontWeight: 900, fontSize: 14, color: syn.color }}>
+                        ✨ 雙人羈絆啟動：【{syn.name}】（{CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
+                      </div>
+                      <div style={{ fontSize: 12, color: '#e2e8f0', marginTop: 2 }}>{syn.description}</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Step 3: Select Stage */}
             <div>

@@ -50,6 +50,8 @@ export const GameView: React.FC<Props> = ({
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
   const [showCodex, setShowCodex] = useState(false);
+  const [chestSpinning, setChestSpinning] = useState(false);
+  const [spinTick, setSpinTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -57,6 +59,24 @@ export const GameView: React.FC<Props> = ({
   const actualStageId = restoredState ? restoredState.stageId : stageId;
   const actualCharId = restoredState ? restoredState.characterId : characterId;
   const actualPartnerId = restoredState ? restoredState.partnerId : partnerId;
+
+  useEffect(() => {
+    if (!hud?.bossChestEvent) {
+      setChestSpinning(false);
+      return;
+    }
+    setChestSpinning(true);
+    let tick = 0;
+    const iv = window.setInterval(() => {
+      tick++;
+      setSpinTick(tick);
+      if (tick >= 16) {
+        window.clearInterval(iv);
+        setChestSpinning(false);
+      }
+    }, 95);
+    return () => window.clearInterval(iv);
+  }, [hud?.bossChestEvent]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -743,6 +763,128 @@ export const GameView: React.FC<Props> = ({
                     ⏭ 跳過（+30G）
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Boss Chest Roulette Celebration Modal (1 / 3 / 5-item Vampire Survivors style!) */}
+          {hud.bossChestEvent && !hud.gameOver && !showCodex && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(0,0,0,0.68)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 16,
+                zIndex: 32,
+              }}
+            >
+              <div
+                className="mc-panel"
+                style={{
+                  maxWidth: 480,
+                  width: '100%',
+                  padding: '16px 18px',
+                  textAlign: 'center',
+                  borderColor:
+                    hud.bossChestEvent.tier === 5
+                      ? '#f472b6'
+                      : hud.bossChestEvent.tier === 3
+                      ? '#facc15'
+                      : '#38bdf8',
+                  background: 'rgba(20, 26, 40, 0.97)',
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
+                  {hud.bossChestEvent.tier === 5
+                    ? '🌈✨ 傳說五連抽超級大獎！！ ✨🌈'
+                    : hud.bossChestEvent.tier === 3
+                    ? '🔥🎁 三連抽豪華黃金寶箱！ 🎁🔥'
+                    : '🎁 黃金 Boss 武器寶箱'}
+                </div>
+                <h2 style={{ margin: '4px 0 10px', fontSize: 18, color: '#f8fafc' }}>
+                  {chestSpinning ? '🎰 寶箱拉霸開獎中...' : hud.bossChestEvent.title}
+                </h2>
+
+                {chestSpinning ? (
+                  <div
+                    className="mc-panel"
+                    style={{
+                      padding: '22px 14px',
+                      background: '#111827',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 38 }}>
+                      {['🎁', '⚔️', '💎', '👑', '🔥', '✨'][spinTick % 6]}
+                    </div>
+                    <div style={{ fontSize: 13, color: '#fde047', fontWeight: 800 }}>
+                      正在揭曉 {hud.bossChestEvent.tier} 連大獎...
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 7,
+                        maxHeight: '48dvh',
+                        overflowY: 'auto',
+                        marginBottom: 12,
+                      }}
+                    >
+                      {hud.bossChestEvent.rewards.map((rw) => (
+                        <div
+                          key={rw.uid}
+                          className="mc-panel"
+                          style={{
+                            padding: '8px 10px',
+                            background: '#242c3f',
+                            borderColor: '#facc15',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            textAlign: 'left',
+                          }}
+                        >
+                          {rw.weaponId ? (
+                            <PixelPortrait kind="weapon" id={rw.weaponId} size={34} />
+                          ) : (
+                            <span style={{ fontSize: 24, width: 34, textAlign: 'center' }}>
+                              {rw.kind === 'reroll' ? '🔄' : '🪙'}
+                            </span>
+                          )}
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontWeight: 900, fontSize: 14, color: '#fef08a' }}>{rw.label}</div>
+                            {rw.weaponId && WEAPONS[rw.weaponId] && (
+                              <div style={{ fontSize: 11, color: '#7dd3fc' }}>
+                                【{WEAPONS[rw.weaponId].pairGroup}】{WEAPONS[rw.weaponId].styleTag}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ fontSize: 14, fontWeight: 900, color: '#facc15', marginBottom: 12 }}>
+                      🪙 額外寶箱獎金：+{hud.bossChestEvent.bonusGold} G
+                    </div>
+
+                    <button
+                      className="mc-btn mc-btn-gold"
+                      style={{ width: '100%', padding: '10px 16px', fontSize: 15 }}
+                      onClick={() => engineRef.current?.closeBossChest()}
+                    >
+                      🎉 全部收下並繼續戰鬥！
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
