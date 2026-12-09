@@ -205,7 +205,69 @@ export const LobbyScreen: React.FC<Props> = ({
                           <span style={{ fontSize: 11, color: '#cbd5e1' }}>{c.title}</span>
                         </div>
                         <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>{c.personality}</div>
-                        <div style={{ fontSize: 12, color: '#fde047', marginTop: 5, fontWeight: 700 }}>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '4px 10px',
+                            marginTop: 7,
+                            padding: '6px 8px',
+                            background: 'rgba(15, 23, 42, 0.55)',
+                            border: '1px solid rgba(148, 163, 184, 0.18)',
+                            fontSize: 11,
+                          }}
+                        >
+                          {[
+                            {
+                              label: '❤️ 血量',
+                              value: `${c.baseHp}`,
+                              pct: Math.min(100, Math.round((c.baseHp / 15) * 100)),
+                              color: '#f87171',
+                            },
+                            {
+                              label: '⚔️ 攻擊',
+                              value: `${c.baseAttackPct}%`,
+                              pct: Math.min(100, Math.round(((c.baseAttackPct - 80) / 40) * 100)),
+                              color: '#fb923c',
+                            },
+                            {
+                              label: '🛡️ 防禦',
+                              value: `${c.baseDefense}%`,
+                              pct: Math.min(100, Math.round((c.baseDefense / 30) * 100)),
+                              color: '#38bdf8',
+                            },
+                            {
+                              label: '👟 移速',
+                              value: `${c.baseSpeedPct}%`,
+                              pct: Math.min(100, Math.round(((c.baseSpeedPct - 75) / 40) * 100)),
+                              color: '#4ade80',
+                            },
+                          ].map((st) => (
+                            <div key={st.label}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                                <span style={{ color: '#cbd5e1' }}>{st.label}</span>
+                                <span style={{ color: st.color }}>{st.value}</span>
+                              </div>
+                              <div
+                                style={{
+                                  height: 4,
+                                  background: 'rgba(255,255,255,0.1)',
+                                  marginTop: 2,
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: `${Math.max(10, st.pct)}%`,
+                                    height: '100%',
+                                    background: st.color,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#fde047', marginTop: 6, fontWeight: 700 }}>
                           ★ {c.specialText}
                         </div>
                       </div>

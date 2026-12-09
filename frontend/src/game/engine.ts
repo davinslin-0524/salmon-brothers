@@ -770,7 +770,8 @@ export class GameEngine {
     this.partnerX = spawnX - 48;
     this.partnerY = spawnY + 20;
 
-    const baseMaxHp = 10 + (this.upgrades.max_hp || 0) + (this.synergy.id === 'parents_might' ? 3 : 0);
+    const charBaseHp = CHARACTERS[this.characterId]?.baseHp ?? 10;
+    const baseMaxHp = charBaseHp + (this.upgrades.max_hp || 0) + (this.synergy.id === 'parents_might' ? 3 : 0);
     this.maxHp = baseMaxHp;
     this.hp = baseMaxHp;
     if (this.synergy.id === 'parents_might') {
@@ -1381,8 +1382,8 @@ export class GameEngine {
   }
 
   private getAttackMult(): number {
-    let mult = 1 + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus;
-    if (this.characterId === 'uncle_lanzai') mult += 0.1;
+    const baseAtk = (CHARACTERS[this.characterId]?.baseAttackPct ?? 100) / 100;
+    let mult = baseAtk + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       mult += 0.1;
     }
@@ -1391,10 +1392,13 @@ export class GameEngine {
     return mult;
   }
 
+  private getDefensePct(): number {
+    return CHARACTERS[this.characterId]?.baseDefense ?? 0;
+  }
+
   private getMoveSpeed(): number {
-    let charMult = 1 + this.secretSpeedBonus;
-    if (this.characterId === 'uncle_jianda') charMult += 0.1;
-    if (this.characterId === 'uncle_lanzai') charMult -= 0.15;
+    const baseSpd = (CHARACTERS[this.characterId]?.baseSpeedPct ?? 100) / 100;
+    let charMult = baseSpd + this.secretSpeedBonus;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       charMult += 0.1;
     }
@@ -3476,8 +3480,16 @@ export class GameEngine {
       return;
     }
 
+    const defPct = this.getDefensePct();
+    if (defPct > 0 && Math.random() * 100 < defPct) {
+      this.hurtIFrames = 0.55;
+      soundEngine.playPickup();
+      this.addFloatingText(this.playerX, this.playerY - 26, '🛡️ 格擋！', '#38bdf8', 15);
+      return;
+    }
+
     this.hp = Math.max(0, this.hp - 1);
-    this.hurtIFrames = 0.85;
+    this.hurtIFrames = 0.8 + defPct * 0.01;
     soundEngine.playHurt();
     this.addFloatingText(this.playerX, this.playerY - 26, '-1 ♥', '#ef4444', 16);
 
@@ -4978,6 +4990,9 @@ export class GameEngine {
       gameOverReason: this.gameOverReason,
       discoveredWeapons: Array.from(this.discoveredWeapons),
       speedMult: this.speedMult,
+      attackPct: Math.round(this.getAttackMult() * 100),
+      defensePct: this.getDefensePct(),
+      speedPct: Math.round((this.getMoveSpeed() / 225) * 100),
     });
   }
 }

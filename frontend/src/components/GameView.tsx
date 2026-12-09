@@ -1033,8 +1033,40 @@ export const GameView: React.FC<Props> = ({
             >
               <div className="mc-panel" style={{ width: 380, padding: 24, textAlign: 'center' }}>
                 <h2 style={{ margin: '0 0 8px', color: '#facc15' }}>⏸ 遊戲暫停</h2>
-                <div style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 18 }}>
+                <div style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 10 }}>
                   存活時間 {formatClock(hud.elapsedSeconds)}・{hud.waveName}・金錢 {hud.gold} G
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: 6,
+                    marginBottom: 14,
+                    padding: '8px 6px',
+                    background: 'rgba(15, 23, 42, 0.7)',
+                    border: '1px solid #334155',
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                  }}
+                >
+                  <div>
+                    <div style={{ color: '#94a3b8', fontSize: 10 }}>❤️ 血量</div>
+                    <div style={{ color: '#f87171', marginTop: 2 }}>
+                      {hud.hp}/{hud.maxHp}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#94a3b8', fontSize: 10 }}>⚔️ 攻擊</div>
+                    <div style={{ color: '#fb923c', marginTop: 2 }}>{hud.attackPct}%</div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#94a3b8', fontSize: 10 }}>🛡️ 防禦</div>
+                    <div style={{ color: '#38bdf8', marginTop: 2 }}>{hud.defensePct}%</div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#94a3b8', fontSize: 10 }}>👟 移速</div>
+                    <div style={{ color: '#4ade80', marginTop: 2 }}>{hud.speedPct}%</div>
+                  </div>
                 </div>
                 {saveFeedback && (
                   <div style={{ fontSize: 13, color: '#4ade80', marginBottom: 12 }}>{saveFeedback}</div>

@@ -106,6 +106,10 @@ export interface CharacterDef {
   skinColor: string;
   hairColor: string;
   starterWeapon: WeaponId;
+  baseHp: number;
+  baseAttackPct: number;
+  baseDefense: number;
+  baseSpeedPct: number;
 }
 
 export interface WeaponDef {
@@ -257,6 +261,9 @@ export interface HudSnapshot {
   gameOverReason: string;
   discoveredWeapons: WeaponId[];
   speedMult: number;
+  attackPct: number;
+  defensePct: number;
+  speedPct: number;
 }
 
 export interface SerializableMidRunState {
