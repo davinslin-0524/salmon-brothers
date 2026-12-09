@@ -182,6 +182,9 @@ export interface LevelUpChoice {
   uid: string;
   weaponId: WeaponId;
   displayLevel: number;
+  isUpgrade?: boolean;
+  isItem?: boolean;
+  itemId?: ItemId;
   isBonusGold?: boolean;
   goldAmount?: number;
 }
@@ -218,6 +221,7 @@ export interface HudSnapshot {
   freezeTimer: number;
   revivesLeft: number;
   secretsFound: number;
+  rerollsLeft: number;
   pendingLevelUps: number;
   levelUpChoices: LevelUpChoice[] | null;
   levelUpTitle: string | null;
@@ -258,6 +262,7 @@ export interface SerializableMidRunState {
   invincibleTimer: number;
   freezeTimer: number;
   revivesLeft?: number;
+  rerollsLeft?: number;
   collectedSecrets?: string[];
   discoveredWeapons: WeaponId[];
 }

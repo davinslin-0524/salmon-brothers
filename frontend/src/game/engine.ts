@@ -6,6 +6,7 @@ import {
   getWeaponMaxLevel,
   HIDDEN_SECRETS,
   ITEM_IDS,
+  ITEMS,
   MAX_WEAPON_SLOTS,
   STAGE_DURATION_SECONDS,
   STAGES,
@@ -355,6 +356,7 @@ export class GameEngine {
 
   // Level-up & Boss Chest queue
   private pendingLevelUps = 0;
+  private rerollsLeft = 3;
   private levelUpChoices: LevelUpChoice[] | null = null;
   private levelUpTitle: string | null = null;
   private lastSeason: Season | null = null;
@@ -755,6 +757,7 @@ export class GameEngine {
     this.items = [null, null, null];
     this.ultCooldown = 0;
     this.revivesLeft = Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
+    this.rerollsLeft = 3;
     this.collectedSecrets.clear();
     this.secretAtkBonus = 0;
     this.secretSpeedBonus = 0;
@@ -794,6 +797,7 @@ export class GameEngine {
       typeof s.revivesLeft === 'number'
         ? Math.min(3, Math.max(0, s.revivesLeft))
         : Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
+    this.rerollsLeft = typeof s.rerollsLeft === 'number' ? Math.max(0, s.rerollsLeft) : 3;
     this.collectedSecrets = new Set(s.collectedSecrets ?? []);
     this.discoveredWeapons = new Set(s.discoveredWeapons);
 
@@ -834,6 +838,7 @@ export class GameEngine {
       invincibleTimer: this.invincibleTimer,
       freezeTimer: this.freezeTimer,
       revivesLeft: this.revivesLeft,
+      rerollsLeft: this.rerollsLeft,
       collectedSecrets: Array.from(this.collectedSecrets),
       discoveredWeapons: Array.from(this.discoveredWeapons),
     };
@@ -898,42 +903,33 @@ export class GameEngine {
       this.hp = Math.min(this.maxHp, this.hp + 2);
       soundEngine.playCoin();
       this.addFloatingText(this.playerX, this.playerY - 30, `+${choice.goldAmount} 金幣 +2 血`, '#fde047', 16);
-    } else {
-      const maxLv = getWeaponMaxLevel(choice.weaponId);
-      const existingUpgradeable =
-        choice.displayLevel > 1
-          ? this.weapons.find((w) => w.id === choice.weaponId && w.level < maxLv)
-          : undefined;
-      if (existingUpgradeable) {
-        existingUpgradeable.level = Math.min(maxLv, existingUpgradeable.level + 1);
-        soundEngine.playFuse(false);
-        this.addFloatingText(
-          this.playerX,
-          this.playerY - 30,
-          `${WEAPONS[existingUpgradeable.id].name} 升級至 Lv.${existingUpgradeable.level}!`,
-          '#fde047',
-          15
-        );
-      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
-        this.weapons.push({
-          uid: nextUid('w'),
-          id: choice.weaponId,
-          level: Math.min(maxLv, choice.displayLevel),
-          cooldownTimer: 0.1,
-          maxCooldown: WEAPONS[choice.weaponId]?.baseCooldown ?? 1.0,
-        });
-        this.discoveredWeapons.add(choice.weaponId);
+    } else if (choice.isItem && choice.itemId) {
+      const emptyIdx = this.items.indexOf(null);
+      if (emptyIdx !== -1) {
+        this.items[emptyIdx] = choice.itemId;
         soundEngine.playPickup();
         this.addFloatingText(
           this.playerX,
           this.playerY - 30,
-          `獲得 ${WEAPONS[choice.weaponId].name} Lv.${choice.displayLevel}`,
-          WEAPONS[choice.weaponId].color,
+          `🎒 獲得道具【${ITEMS[choice.itemId].name}】！`,
+          ITEMS[choice.itemId].color,
           15
         );
+      } else if (choice.itemId === 'revive') {
+        this.gold += 120;
+        this.hp = Math.min(this.maxHp, this.hp + 2);
+        soundEngine.playCoin();
+        this.addFloatingText(this.playerX, this.playerY - 30, '道具格已滿：轉為 +120G +2♥', '#fde047', 15);
       } else {
-        const existing = this.weapons.find((w) => w.id === choice.weaponId && w.level < maxLv);
-        if (existing) {
+        // Item slots full -> activate the chosen item immediately!
+        this.applyImmediateItem(choice.itemId);
+      }
+    } else {
+      // Strict uniqueness: each weapon type can occupy AT MOST 1 weapon slot; picking an owned weapon always upgrades it!
+      const maxLv = getWeaponMaxLevel(choice.weaponId);
+      const existing = this.weapons.find((w) => w.id === choice.weaponId);
+      if (existing) {
+        if (existing.level < maxLv) {
           existing.level = Math.min(maxLv, existing.level + 1);
           soundEngine.playFuse(false);
           this.addFloatingText(
@@ -944,9 +940,30 @@ export class GameEngine {
             15
           );
         } else {
-          this.gold += 50;
+          this.gold += 80;
           soundEngine.playCoin();
+          this.addFloatingText(this.playerX, this.playerY - 30, '該武器已滿級：+80G', '#fde047', 14);
         }
+      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
+        this.weapons.push({
+          uid: nextUid('w'),
+          id: choice.weaponId,
+          level: 1,
+          cooldownTimer: 0.1,
+          maxCooldown: WEAPONS[choice.weaponId]?.baseCooldown ?? 1.0,
+        });
+        this.discoveredWeapons.add(choice.weaponId);
+        soundEngine.playPickup();
+        this.addFloatingText(
+          this.playerX,
+          this.playerY - 30,
+          `獲得 ${WEAPONS[choice.weaponId].name} Lv.1`,
+          WEAPONS[choice.weaponId].color,
+          15
+        );
+      } else {
+        this.gold += 60;
+        soundEngine.playCoin();
       }
     }
 
@@ -956,6 +973,50 @@ export class GameEngine {
       this.openLevelUpModal();
     }
     this.emitHud();
+  }
+
+  public skipLevelUp() {
+    if (!this.levelUpChoices) return;
+    this.gold += 30;
+    soundEngine.playCoin();
+    this.addFloatingText(this.playerX, this.playerY - 30, '⏭ 跳過升級（+30G）', '#cbd5e1', 14);
+    this.levelUpChoices = null;
+    this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
+    if (this.pendingLevelUps > 0) {
+      this.openLevelUpModal();
+    }
+    this.emitHud();
+  }
+
+  public rerollLevelUp() {
+    if (!this.levelUpChoices || this.rerollsLeft <= 0) return;
+    this.rerollsLeft -= 1;
+    soundEngine.playPickup();
+    this.openLevelUpModal(this.levelUpTitle ?? undefined);
+  }
+
+  private applyImmediateItem(itemId: ItemId) {
+    if (itemId === 'heal') {
+      const before = this.hp;
+      this.hp = Math.min(this.maxHp, this.hp + 5);
+      soundEngine.playPickup();
+      this.addFloatingText(this.playerX, this.playerY - 30, `立即回血 +${this.hp - before}♥！`, '#4ade80', 16);
+    } else if (itemId === 'invincible') {
+      this.invincibleTimer = Math.max(this.invincibleTimer, 10);
+      soundEngine.playInvincible();
+      this.addFloatingText(this.playerX, this.playerY - 30, '★ 立即啟動 10 秒無敵！', '#facc15', 16);
+    } else if (itemId === 'freeze') {
+      this.freezeTimer = Math.max(this.freezeTimer, 8);
+      this.enemyBullets = [];
+      soundEngine.playFreeze();
+      this.addFloatingText(this.playerX, this.playerY - 30, '❄ 立即全場凍結 8 秒！', '#7dd3fc', 16);
+    } else if (itemId === 'magnet') {
+      for (const p of this.pickups) {
+        if (p.kind === 'xp' || p.kind === 'gold') p.magnetized = true;
+      }
+      soundEngine.playPickup();
+      this.addFloatingText(this.playerX, this.playerY - 30, '🧲 立即全圖吸取寶物！', '#f472b6', 16);
+    }
   }
 
   public fuseWeaponSlots(indexA: number, indexB: number): boolean {
@@ -3483,45 +3544,49 @@ export class GameEngine {
   }
 
   private openLevelUpModal(customTitle?: string) {
-    const choiceCount = this.characterId === 'lin_salmon' ? 4 : 3;
-    let choices: LevelUpChoice[] = [];
+    // 3 choices (2 weapons + 1 item); Lin Salmon passive adds +1 weapon choice (3 weapons + 1 item)
+    const weaponChoiceTarget = this.characterId === 'lin_salmon' ? 3 : 2;
+    const choices: LevelUpChoice[] = [];
     this.levelUpTitle = customTitle ?? null;
+
+    const ownedMap = new Map<WeaponId, WeaponInstance>();
+    for (const w of this.weapons) {
+      ownedMap.set(w.id, w);
+    }
 
     const upgradeableOwned = this.weapons
       .filter((w) => w.level < getWeaponMaxLevel(w.id))
       .sort(() => Math.random() - 0.5);
 
+    const usedIds = new Set<WeaponId>();
+
     if (this.weapons.length >= MAX_WEAPON_SLOTS) {
-      const uniqueIds: WeaponId[] = [];
+      // All 6 slots full -> only offer upgrades for owned weapons below max level
       for (const w of upgradeableOwned) {
-        if (!uniqueIds.includes(w.id)) uniqueIds.push(w.id);
-        if (uniqueIds.length >= choiceCount - 1) break;
-      }
-      choices = uniqueIds.map((wId) => {
-        const maxLv = getWeaponMaxLevel(wId);
-        const owned = this.weapons.find((w) => w.id === wId && w.level < maxLv)!;
-        return {
+        if (choices.length >= weaponChoiceTarget) break;
+        if (usedIds.has(w.id)) continue;
+        usedIds.add(w.id);
+        const maxLv = getWeaponMaxLevel(w.id);
+        choices.push({
           uid: nextUid('choice'),
-          weaponId: wId,
-          displayLevel: Math.min(maxLv, owned.level + 1),
-        };
-      });
-      const extras = [...BASE_WEAPON_IDS].sort(() => Math.random() - 0.5);
-      while (choices.length < choiceCount - 1) {
-        const wId = extras.pop() || BASE_WEAPON_IDS[0];
-        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: 1 });
+          weaponId: w.id,
+          displayLevel: Math.min(maxLv, w.level + 1),
+          isUpgrade: true,
+        });
       }
-      choices.push({
-        uid: nextUid('choice'),
-        weaponId: extras[0] || BASE_WEAPON_IDS[0],
-        displayLevel: 1,
-        isBonusGold: true,
-        goldAmount: 90 + this.level * 6,
-      });
+      // If all owned weapons are already max level, fill remaining weapon slots with gold supply packs
+      while (choices.length < weaponChoiceTarget) {
+        choices.push({
+          uid: nextUid('choice'),
+          weaponId: BASE_WEAPON_IDS[0],
+          displayLevel: 1,
+          isBonusGold: true,
+          goldAmount: 100 + this.level * 6,
+        });
+      }
     } else {
-      // Mix 1 owned-weapon upgrade (so players can smoothly reach Lv.5 to fuse & Lv.10 on super!) + fresh base weapons
-      const usedIds = new Set<WeaponId>();
-      if (upgradeableOwned.length > 0 && Math.random() < 0.72) {
+      // 1. Offer 1 owned-weapon upgrade (so players can reliably level base weapons to Lv.5 and super weapons to Lv.10!)
+      if (upgradeableOwned.length > 0 && Math.random() < 0.78) {
         const target = upgradeableOwned[0];
         const maxLv = getWeaponMaxLevel(target.id);
         usedIds.add(target.id);
@@ -3529,30 +3594,58 @@ export class GameEngine {
           uid: nextUid('choice'),
           weaponId: target.id,
           displayLevel: Math.min(maxLv, target.level + 1),
+          isUpgrade: true,
         });
       }
-      // Slight chance to offer the pair partner of an owned base weapon to reward planning!
+
+      // 2. Offer an unowned pair partner of an owned base weapon (~50% chance) to reward paired fusion planning
       const partnerCandidates: WeaponId[] = [];
       for (const w of this.weapons) {
         const pid = WEAPONS[w.id]?.pairPartnerId;
-        if (pid && !this.weapons.some((ow) => ow.id === pid) && !usedIds.has(pid)) {
+        if (pid && !ownedMap.has(pid) && !usedIds.has(pid)) {
           partnerCandidates.push(pid);
         }
       }
-      if (partnerCandidates.length > 0 && choices.length < choiceCount && Math.random() < 0.55) {
+      if (partnerCandidates.length > 0 && choices.length < weaponChoiceTarget && Math.random() < 0.5) {
         const pId = partnerCandidates[Math.floor(Math.random() * partnerCandidates.length)];
         usedIds.add(pId);
-        choices.push({ uid: nextUid('choice'), weaponId: pId, displayLevel: 1 });
+        choices.push({ uid: nextUid('choice'), weaponId: pId, displayLevel: 1, isUpgrade: false });
       }
-      const pool = [...BASE_WEAPON_IDS]
-        .filter((id) => !usedIds.has(id))
-        .sort(() => Math.random() - 0.5);
-      while (choices.length < choiceCount && pool.length > 0) {
-        const wId = pool.pop()!;
+
+      // 3. Fill remaining weapon slots with unowned base weapons (strict 1-slot-per-weapon uniqueness!)
+      const unownedBasePool = BASE_WEAPON_IDS.filter((id) => !ownedMap.has(id) && !usedIds.has(id)).sort(
+        () => Math.random() - 0.5
+      );
+      while (choices.length < weaponChoiceTarget && unownedBasePool.length > 0) {
+        const wId = unownedBasePool.pop()!;
         usedIds.add(wId);
-        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: 1 });
+        choices.push({ uid: nextUid('choice'), weaponId: wId, displayLevel: 1, isUpgrade: false });
+      }
+
+      // 4. Fallback to another upgradeable owned weapon if needed
+      for (const w of upgradeableOwned) {
+        if (choices.length >= weaponChoiceTarget) break;
+        if (usedIds.has(w.id)) continue;
+        usedIds.add(w.id);
+        const maxLv = getWeaponMaxLevel(w.id);
+        choices.push({
+          uid: nextUid('choice'),
+          weaponId: w.id,
+          displayLevel: Math.min(maxLv, w.level + 1),
+          isUpgrade: true,
+        });
       }
     }
+
+    // Final slot is ALWAYS 1 Item choice!
+    const pickedItemId = ITEM_IDS[Math.floor(Math.random() * ITEM_IDS.length)];
+    choices.push({
+      uid: nextUid('choice'),
+      weaponId: BASE_WEAPON_IDS[0],
+      displayLevel: 1,
+      isItem: true,
+      itemId: pickedItemId,
+    });
 
     this.levelUpChoices = choices;
     this.emitHud();
@@ -4501,6 +4594,7 @@ export class GameEngine {
       freezeTimer: this.freezeTimer,
       revivesLeft: this.revivesLeft,
       secretsFound: this.collectedSecrets.size,
+      rerollsLeft: this.rerollsLeft,
       pendingLevelUps: this.pendingLevelUps,
       levelUpChoices: this.levelUpChoices ? [...this.levelUpChoices] : null,
       levelUpTitle: this.levelUpTitle,

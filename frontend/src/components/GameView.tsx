@@ -547,7 +547,7 @@ export const GameView: React.FC<Props> = ({
                   )}
                 </div>
                 <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4, marginBottom: 10 }}>
-                  基礎武器滿 Lv.5 才能與同組搭檔融合超武（超武上限 Lv.10）。
+                  每把武器限佔 1 格（重複選擇直接升級），同組雙滿 Lv.5 可融合超武（上限 Lv.10）。
                 </div>
 
                 <div
@@ -559,10 +559,10 @@ export const GameView: React.FC<Props> = ({
                 >
                   {hud.levelUpChoices.map((ch) => {
                     const w = WEAPONS[ch.weaponId];
-                    const canFuseNow =
-                      !ch.isBonusGold &&
-                      hud.weapons.some((owned) => canFuseWeapons(owned, { id: ch.weaponId, level: ch.displayLevel }).canFuse);
-                    const partnerName = !ch.isBonusGold && w?.pairPartnerId ? WEAPONS[w.pairPartnerId]?.name : null;
+                    const itemDef = ch.isItem && ch.itemId ? ITEMS[ch.itemId] : null;
+                    const itemsFull = hud.items.every((slot) => slot !== null);
+                    const partnerName =
+                      !ch.isBonusGold && !ch.isItem && w?.pairPartnerId ? WEAPONS[w.pairPartnerId]?.name : null;
 
                     return (
                       <div
@@ -572,8 +572,8 @@ export const GameView: React.FC<Props> = ({
                         style={{
                           padding: '9px 10px',
                           cursor: 'pointer',
-                          background: canFuseNow ? '#323a4f' : '#252c3d',
-                          borderColor: canFuseNow ? '#facc15' : '#0c0e14',
+                          background: ch.isUpgrade ? '#2d3952' : ch.isItem ? '#283635' : '#252c3d',
+                          borderColor: ch.isUpgrade ? '#facc15' : ch.isItem ? '#34d399' : '#0c0e14',
                           display: 'flex',
                           alignItems: 'center',
                           textAlign: 'left',
@@ -588,6 +588,57 @@ export const GameView: React.FC<Props> = ({
                               <div style={{ fontSize: 12, color: '#e2e8f0', marginTop: 2, lineHeight: 1.35 }}>
                                 +{ch.goldAmount} 金幣並回復 2♥
                               </div>
+                            </div>
+                          </>
+                        ) : itemDef && ch.itemId ? (
+                          <>
+                            <div style={{ flexShrink: 0 }}>
+                              <PixelPortrait kind="item" id={ch.itemId} size={36} />
+                            </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 4,
+                                }}
+                              >
+                                <span style={{ fontWeight: 900, fontSize: 14, color: itemDef.color }}>
+                                  {itemDef.name}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 900,
+                                    color: '#052e16',
+                                    background: '#4ade80',
+                                    padding: '1px 5px',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  🎒道具
+                                </span>
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  color: '#e2e8f0',
+                                  marginTop: 3,
+                                  lineHeight: 1.3,
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                {itemDef.description}
+                              </div>
+                              {itemsFull && ch.itemId !== 'revive' && (
+                                <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 3, fontWeight: 800 }}>
+                                  ⚡ 道具格已滿：選取後立即發動
+                                </div>
+                              )}
                             </div>
                           </>
                         ) : (
@@ -617,7 +668,7 @@ export const GameView: React.FC<Props> = ({
                                   {w.name}
                                 </span>
                                 <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047', flexShrink: 0 }}>
-                                  L{ch.displayLevel}
+                                  {ch.isUpgrade ? `⬆L${ch.displayLevel}` : `NEW`}
                                 </span>
                               </div>
                               <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
@@ -642,7 +693,7 @@ export const GameView: React.FC<Props> = ({
                               >
                                 {w.description}
                               </div>
-                              {canFuseNow && (
+                              {ch.isUpgrade && (
                                 <div
                                   style={{
                                     display: 'inline-block',
@@ -654,7 +705,7 @@ export const GameView: React.FC<Props> = ({
                                     fontWeight: 800,
                                   }}
                                 >
-                                  ⚡ 可與現有武器融合升級
+                                  ⬆ 強化現有武器至 Lv.{ch.displayLevel}
                                 </div>
                               )}
                             </div>
@@ -663,6 +714,34 @@ export const GameView: React.FC<Props> = ({
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Reroll & Skip Action Bar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 8,
+                    marginTop: 10,
+                    paddingTop: 8,
+                    borderTop: '1px solid #334155',
+                  }}
+                >
+                  <button
+                    className={`mc-btn ${hud.rerollsLeft > 0 ? 'mc-btn-cyan' : ''}`}
+                    disabled={hud.rerollsLeft <= 0}
+                    style={{ padding: '5px 12px', fontSize: 12 }}
+                    onClick={() => engineRef.current?.rerollLevelUp()}
+                  >
+                    🔄 重選（剩 {hud.rerollsLeft} 次）
+                  </button>
+                  <button
+                    className="mc-btn"
+                    style={{ padding: '5px 12px', fontSize: 12 }}
+                    onClick={() => engineRef.current?.skipLevelUp()}
+                  >
+                    ⏭ 跳過（+30G）
+                  </button>
                 </div>
               </div>
             </div>
