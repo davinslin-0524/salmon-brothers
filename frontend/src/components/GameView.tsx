@@ -4,6 +4,8 @@ import { soundEngine } from '../game/audio';
 import {
   canFuseWeapons,
   CHARACTERS,
+  DEVIL_PACTS,
+  ELEMENT_SETS,
   findSuperFusionResult,
   ITEMS,
   MAX_BASE_WEAPON_LEVEL,
@@ -300,6 +302,43 @@ export const GameView: React.FC<Props> = ({
                   )}
                   {hud.freezeTimer > 0 && (
                     <span style={{ color: '#7dd3fc', fontWeight: 900 }}>❄{hud.freezeTimer.toFixed(0)}s</span>
+                  )}
+                  {hud.activeElementSets
+                    .filter((s) => s.tier >= 2)
+                    .map((s) => {
+                      const def = ELEMENT_SETS[s.id];
+                      return (
+                        <span
+                          key={s.id}
+                          title={`${def.icon} ${def.name}套裝（${s.count}件）：${
+                            s.tier >= 4 ? `${def.bonus2Text} ＋ ${def.bonus4Text}` : def.bonus2Text
+                          }`}
+                          style={{
+                            color: def.color,
+                            fontWeight: 900,
+                            padding: '0 3px',
+                            background: 'rgba(15, 23, 42, 0.85)',
+                            border: `1px solid ${def.color}`,
+                          }}
+                        >
+                          {def.icon}
+                          {s.tier}
+                        </span>
+                      );
+                    })}
+                  {hud.activePacts.length > 0 && (
+                    <span
+                      title={`已簽訂惡魔契約：${hud.activePacts.map((p) => DEVIL_PACTS[p]?.name).join('、')}`}
+                      style={{
+                        color: '#fda4af',
+                        fontWeight: 900,
+                        padding: '0 3px',
+                        background: 'rgba(76, 5, 25, 0.85)',
+                        border: '1px solid #f43f5e',
+                      }}
+                    >
+                      😈x{hud.activePacts.length}
+                    </span>
                   )}
                 </div>
               </div>
@@ -814,8 +853,23 @@ export const GameView: React.FC<Props> = ({
                                   </span>
                                 </div>
                               </div>
-                              <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
-                                【{w.pairGroup}】⏱{w.baseCooldown.toFixed(1)}s
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, color: '#7dd3fc', fontWeight: 700, marginTop: 2 }}>
+                                <span>【{w.pairGroup}】⏱{w.baseCooldown.toFixed(1)}s</span>
+                                {w.elements[0] && (
+                                  <span
+                                    style={{
+                                      color: ELEMENT_SETS[w.elements[0]].color,
+                                      background: 'rgba(15, 23, 42, 0.75)',
+                                      border: `1px solid ${ELEMENT_SETS[w.elements[0]].color}`,
+                                      padding: '0 4px',
+                                      fontSize: 10,
+                                      fontWeight: 900,
+                                    }}
+                                  >
+                                    {ELEMENT_SETS[w.elements[0]].icon}
+                                    {ELEMENT_SETS[w.elements[0]].name}系
+                                  </span>
+                                )}
                               </div>
                               {partnerName && !ownedPartner && (
                                 <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 1 }}>
@@ -836,49 +890,76 @@ export const GameView: React.FC<Props> = ({
                               >
                                 {w.description}
                               </div>
-                              {(ownedPartner || ch.isUpgrade) && (
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    flexWrap: 'wrap',
-                                    gap: 4,
-                                    marginTop: 4,
-                                  }}
-                                >
-                                  {ownedPartner && (
-                                    <div
-                                      style={{
-                                        display: 'inline-block',
-                                        padding: '2px 6px',
-                                        background: readyToFuseNow ? '#a16207' : '#831843',
-                                        border: `1px solid ${readyToFuseNow ? '#facc15' : '#f472b6'}`,
-                                        color: readyToFuseNow ? '#fef08a' : '#fbcfe8',
-                                        fontSize: 10.5,
-                                        fontWeight: 900,
-                                        lineHeight: 1.25,
-                                      }}
-                                    >
-                                      {readyToFuseNow
-                                        ? `🔥 選取即達雙 Lv.5！自動融合超武${superName ? `「${superName}」` : ''}`
-                                        : `⚡ 可與已持有【${partnerName} L${ownedPartner.level}】自動融合超武${superName ? `「${superName}」` : ''}（雙 Lv.5）`}
-                                    </div>
-                                  )}
-                                  {ch.isUpgrade && (
-                                    <div
-                                      style={{
-                                        display: 'inline-block',
-                                        padding: '2px 6px',
-                                        background: '#854d0e',
-                                        color: '#fef08a',
-                                        fontSize: 10.5,
-                                        fontWeight: 800,
-                                      }}
-                                    >
-                                      ⬆ 強化現有武器至 Lv.{ch.displayLevel}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
+                              {(() => {
+                                const el = w.elements[0];
+                                const curElCount =
+                                  hud.activeElementSets.find((s) => s.id === el)?.count ?? 0;
+                                const nextElCount = ch.isUpgrade ? curElCount : curElCount + 1;
+                                const triggersSet =
+                                  !ch.isUpgrade && (nextElCount === 2 || nextElCount === 4) ? nextElCount : 0;
+                                const elDef = el ? ELEMENT_SETS[el] : null;
+                                if (!ownedPartner && !ch.isUpgrade && !triggersSet) return null;
+                                return (
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      flexWrap: 'wrap',
+                                      gap: 4,
+                                      marginTop: 4,
+                                    }}
+                                  >
+                                    {ownedPartner && (
+                                      <div
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '2px 6px',
+                                          background: readyToFuseNow ? '#a16207' : '#831843',
+                                          border: `1px solid ${readyToFuseNow ? '#facc15' : '#f472b6'}`,
+                                          color: readyToFuseNow ? '#fef08a' : '#fbcfe8',
+                                          fontSize: 10.5,
+                                          fontWeight: 900,
+                                          lineHeight: 1.25,
+                                        }}
+                                      >
+                                        {readyToFuseNow
+                                          ? `🔥 選取即達雙 Lv.5！自動融合超武${superName ? `「${superName}」` : ''}`
+                                          : `⚡ 可與已持有【${partnerName} L${ownedPartner.level}】自動融合超武${superName ? `「${superName}」` : ''}（雙 Lv.5）`}
+                                      </div>
+                                    )}
+                                    {triggersSet > 0 && elDef && (
+                                      <div
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '2px 6px',
+                                          background: 'rgba(15, 23, 42, 0.9)',
+                                          border: `1px solid ${elDef.color}`,
+                                          color: elDef.color,
+                                          fontSize: 10.5,
+                                          fontWeight: 900,
+                                          lineHeight: 1.25,
+                                        }}
+                                      >
+                                        {elDef.icon} 選取即啟動【{elDef.name} {triggersSet}件套】：
+                                        {triggersSet === 4 ? elDef.bonus4Text : elDef.bonus2Text}
+                                      </div>
+                                    )}
+                                    {ch.isUpgrade && (
+                                      <div
+                                        style={{
+                                          display: 'inline-block',
+                                          padding: '2px 6px',
+                                          background: '#854d0e',
+                                          color: '#fef08a',
+                                          fontSize: 10.5,
+                                          fontWeight: 800,
+                                        }}
+                                      >
+                                        ⬆ 強化現有武器至 Lv.{ch.displayLevel}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </>
                         )}
@@ -1040,6 +1121,85 @@ export const GameView: React.FC<Props> = ({
             </div>
           )}
 
+          {/* High-Risk / High-Reward Devil's Pact Altar Modal (😈 惡魔契約祭壇) */}
+          {hud.devilAltarChoices && !hud.gameOver && !showCodex && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(10, 4, 18, 0.78)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 16,
+                zIndex: 33,
+              }}
+            >
+              <div
+                className="mc-panel"
+                style={{
+                  maxWidth: 480,
+                  width: '100%',
+                  padding: '15px 16px',
+                  textAlign: 'center',
+                  borderColor: '#f43f5e',
+                  background: 'rgba(24, 12, 34, 0.97)',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 900, color: '#fda4af', letterSpacing: 1 }}>
+                  😈 高風險・高回報禁斷交易
+                </div>
+                <h2 style={{ margin: '4px 0 4px', fontSize: 18, color: '#facc15' }}>惡魔契約祭壇</h2>
+                <div style={{ fontSize: 11.5, color: '#cbd5e1', marginBottom: 10 }}>
+                  簽訂契約即可獲得顛覆戰局的超強流派效果，也可直接拒絕安全離開！
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                  {hud.devilAltarChoices.map((pactId) => {
+                    const p = DEVIL_PACTS[pactId];
+                    if (!p) return null;
+                    return (
+                      <div
+                        key={pactId}
+                        className="mc-panel"
+                        onClick={() => engineRef.current?.chooseDevilPact(pactId)}
+                        style={{
+                          padding: '10px 12px',
+                          cursor: 'pointer',
+                          background: '#221533',
+                          borderColor: p.color,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span style={{ fontSize: 28, lineHeight: 1, flexShrink: 0 }}>{p.icon}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 900, fontSize: 14, color: p.color }}>{p.name}</div>
+                          <div style={{ fontSize: 11.5, color: '#fca5a5', fontWeight: 700, marginTop: 3 }}>
+                            ☠️ 代價：{p.curseText}
+                          </div>
+                          <div style={{ fontSize: 12, color: '#86efac', fontWeight: 900, marginTop: 2 }}>
+                            ✨ 回報：{p.blessingText}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button
+                  className="mc-btn"
+                  style={{ width: '100%', padding: '8px 14px', fontSize: 13 }}
+                  onClick={() => engineRef.current?.chooseDevilPact(null)}
+                >
+                  🚶 拒絕契約，安全離開（不受詛咒）
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* In-Game Weapon Codex Modal */}
           {showCodex && (
             <div
@@ -1139,6 +1299,64 @@ export const GameView: React.FC<Props> = ({
                     <div style={{ color: '#4ade80', marginTop: 2 }}>{hud.speedPct}%</div>
                   </div>
                 </div>
+                {(hud.activeElementSets.length > 0 || hud.activePacts.length > 0) && (
+                  <div
+                    style={{
+                      marginBottom: 12,
+                      padding: '6px 8px',
+                      background: 'rgba(15, 23, 42, 0.7)',
+                      border: '1px solid #334155',
+                      textAlign: 'left',
+                      fontSize: 11,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    {hud.activeElementSets.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {hud.activeElementSets.map((s) => {
+                          const d = ELEMENT_SETS[s.id];
+                          return (
+                            <span
+                              key={s.id}
+                              style={{
+                                padding: '1px 5px',
+                                border: `1px solid ${s.tier >= 2 ? d.color : '#475569'}`,
+                                color: s.tier >= 2 ? d.color : '#94a3b8',
+                                fontWeight: 800,
+                              }}
+                            >
+                              {d.icon}
+                              {d.name} {s.count}件{s.tier >= 2 ? `（${s.tier}件啟動）` : ''}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {hud.activePacts.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {hud.activePacts.map((pid) => {
+                          const p = DEVIL_PACTS[pid];
+                          return (
+                            <span
+                              key={pid}
+                              style={{
+                                padding: '1px 5px',
+                                background: '#3b0764',
+                                border: `1px solid ${p.color}`,
+                                color: p.color,
+                                fontWeight: 800,
+                              }}
+                            >
+                              😈 {p.name}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {saveFeedback && (
                   <div style={{ fontSize: 13, color: '#4ade80', marginBottom: 12 }}>{saveFeedback}</div>
                 )}

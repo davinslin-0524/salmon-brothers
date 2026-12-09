@@ -1,11 +1,16 @@
 import {
+  ActiveElementSet,
   CharacterDef,
   CharacterId,
+  DevilPactDef,
+  DevilPactId,
+  ElementSetDef,
   ItemDef,
   ItemId,
   StageDef,
   UpgradeKey,
   WeaponDef,
+  WeaponElement,
   WeaponIconShape,
   WeaponId,
   WeaponPattern,
@@ -251,7 +256,7 @@ export function getPairSynergy(
 }
 
 // === 24 Base Weapons (Strictly 12 Exclusive Paired Fusion Groups — No Cross-Group Fusion!) ===
-type BaseWeaponSpec = Omit<WeaponDef, 'isSuper' | 'pairPartnerId' | 'recipe'>;
+type BaseWeaponSpec = Omit<WeaponDef, 'isSuper' | 'pairPartnerId' | 'recipe' | 'elements'>;
 
 const BASE_WEAPONS_RAW: BaseWeaponSpec[] = [
   // Group 1: 光刃組
@@ -653,6 +658,146 @@ const SUPER_SPECS: SuperSpec[] = [
   ['aurora_prism', '極光稜鏡掃射砲', '幻影組', 'frost_dagger', 'prism_orb', '超武・360°極光旋轉掃射', 'laser_spin', 'laser', '#00e5ff', '#f472b6', 54, 1.0, true],
 ];
 
+// === 5 Elemental Set Synergies (2-Piece / 4-Piece BD Set Bonuses!) ===
+export const ELEMENT_SETS: Record<WeaponElement, ElementSetDef> = {
+  fire: {
+    id: 'fire',
+    name: '火焰',
+    icon: '🔥',
+    color: '#fb923c',
+    bonus2Text: '全武器附加烈焰灼燒（額外 +15% 傷害）',
+    bonus4Text: '怪物死亡引發 115px 烈焰自爆，連鎖清場！',
+  },
+  ice: {
+    id: 'ice',
+    name: '寒冰',
+    icon: '❄️',
+    color: '#38bdf8',
+    bonus2Text: '全武器附帶緩速，且對緩速／冰凍目標傷害 +35%',
+    bonus4Text: '擊殺緩速敵人炸出 4 枚追蹤冰晶碎片！',
+  },
+  thunder: {
+    id: 'thunder',
+    name: '雷霆',
+    icon: '⚡',
+    color: '#facc15',
+    bonus2Text: '全武器冷卻時間 -15%（攻速大幅提升）',
+    bonus4Text: '每發動 4 次武器自動降下全場連鎖天雷！',
+  },
+  blast: {
+    id: 'blast',
+    name: '爆破',
+    icon: '💥',
+    color: '#f43f5e',
+    bonus2Text: '全武器攻擊範圍與爆炸半徑 +25%',
+    bonus4Text: '任何武器暴擊時自動引發 115px 爆破震波！',
+  },
+  poison: {
+    id: 'poison',
+    name: '劇毒',
+    icon: '☠️',
+    color: '#4ade80',
+    bonus2Text: '毒素與領域傷害 +25%、持續時間 +40%',
+    bonus4Text: '命中疊加劇毒侵蝕，對 Boss 與恐龍傷害再 +30%！',
+  },
+};
+
+export const ELEMENT_SET_IDS: WeaponElement[] = ['fire', 'ice', 'thunder', 'blast', 'poison'];
+
+const BASE_WEAPON_ELEMENT_MAP: Record<WeaponId, WeaponElement> = {
+  // 🔥 Fire (4)
+  fire_staff: 'fire',
+  magma_hammer: 'fire',
+  blaze_chakram: 'fire',
+  redstone_laser: 'fire',
+  // ❄️ Ice (4)
+  ice_bow: 'ice',
+  frost_dagger: 'ice',
+  prism_orb: 'ice',
+  trident_spear: 'ice',
+  // ⚡ Thunder (5)
+  thunder_axe: 'thunder',
+  magnet_coil: 'thunder',
+  diamond_sword: 'thunder',
+  star_wand: 'thunder',
+  moon_chakram: 'thunder',
+  // 💥 Blast (6)
+  tnt_launcher: 'blast',
+  creeper_missile: 'blast',
+  anvil_drop: 'blast',
+  ender_boomerang: 'blast',
+  emerald_turret: 'blast',
+  slime_cannon: 'blast',
+  // ☠️ Poison (5)
+  potion_flask: 'poison',
+  wither_scythe: 'poison',
+  amethyst_shard: 'poison',
+  thorn_whip: 'poison',
+  spore_bomb: 'poison',
+};
+
+// === 6 High-Risk / High-Reward Devil's Pact Altars ===
+export const DEVIL_PACTS: Record<DevilPactId, DevilPactDef> = {
+  glass_cannon: {
+    id: 'glass_cannon',
+    name: '玻璃大砲契約',
+    icon: '💀',
+    color: '#f43f5e',
+    curseText: '最大血量永久鎖定為 3♥',
+    blessingText: '所有武器傷害 +120%（超過雙倍火力！）',
+  },
+  greed_king: {
+    id: 'greed_king',
+    name: '貪婪魔王契約',
+    icon: '👑',
+    color: '#facc15',
+    curseText: '怪物移動速度 +25%',
+    blessingText: '金幣獲取 ×2 倍，且每持有 100G 攻擊 +4%（上限 +100%）',
+  },
+  lone_wolf: {
+    id: 'lone_wolf',
+    name: '孤狼極致契約',
+    icon: '🐺',
+    color: '#c084fc',
+    curseText: '獻祭最弱的 1 把武器（若持有超過 1 把）',
+    blessingText: '此後每空著 1 個武器格，全武器傷害 +30%、冷卻 -12%',
+  },
+  blood_frenzy: {
+    id: 'blood_frenzy',
+    name: '鮮血狂熱契約',
+    icon: '🩸',
+    color: '#ef4444',
+    curseText: '立即獻祭目前一半血量（至少保留 1♥）',
+    blessingText: '永久獲得全武器冷卻 -30%（極速連發）＋暴擊率 +25%',
+  },
+  chaos_swarm: {
+    id: 'chaos_swarm',
+    name: '狂暴怪潮契約',
+    icon: '🌪️',
+    color: '#38bdf8',
+    curseText: '怪物移動速度 +20%',
+    blessingText: '經驗值獲取 ×2 倍，且全武器攻擊範圍 +40%',
+  },
+  demon_forge: {
+    id: 'demon_forge',
+    name: '惡魔鍛造契約',
+    icon: '🔥',
+    color: '#fb923c',
+    curseText: '立即扣除 2♥ 血量（至少保留 1♥）',
+    blessingText: '隨機讓 2 把武器立即 +2 級（達雙 Lv.5 秒融超武）＋250G',
+    repeatable: true,
+  },
+};
+
+export const DEVIL_PACT_IDS: DevilPactId[] = [
+  'glass_cannon',
+  'greed_king',
+  'lone_wolf',
+  'blood_frenzy',
+  'chaos_swarm',
+  'demon_forge',
+];
+
 // Build pair partner lookup for base weapons
 const PAIR_PARTNER_MAP: Record<WeaponId, WeaponId> = {};
 for (const [, , , r1, r2] of SUPER_SPECS) {
@@ -664,12 +809,15 @@ const BASE_WEAPONS_LIST: WeaponDef[] = BASE_WEAPONS_RAW.map((w) => ({
   ...w,
   isSuper: false,
   pairPartnerId: PAIR_PARTNER_MAP[w.id],
+  elements: [BASE_WEAPON_ELEMENT_MAP[w.id] ?? 'thunder'],
 }));
 
 const SUPER_WEAPONS_LIST: WeaponDef[] = SUPER_SPECS.map(
   ([id, name, pairGroup, r1, r2, styleTag, pattern, iconShape, color, accentColor, baseDamage, baseCooldown, slow]) => {
     const n1 = BASE_WEAPONS_LIST.find((w) => w.id === r1)?.name ?? r1;
     const n2 = BASE_WEAPONS_LIST.find((w) => w.id === r2)?.name ?? r2;
+    const el1 = BASE_WEAPON_ELEMENT_MAP[r1] ?? 'thunder';
+    const el2 = BASE_WEAPON_ELEMENT_MAP[r2] ?? 'thunder';
     return {
       id,
       name,
@@ -677,6 +825,7 @@ const SUPER_WEAPONS_LIST: WeaponDef[] = SUPER_SPECS.map(
       styleTag,
       description: `【${pairGroup}專屬超武：${n1} + ${n2}】融合進階，釋放強化版「${styleTag.replace('超武・', '')}」！`,
       isSuper: true,
+      elements: [el1, el2],
       color,
       accentColor,
       baseDamage,
@@ -693,6 +842,28 @@ const SUPER_WEAPONS_LIST: WeaponDef[] = SUPER_SPECS.map(
 export const WEAPONS: Record<WeaponId, WeaponDef> = {};
 for (const w of [...BASE_WEAPONS_LIST, ...SUPER_WEAPONS_LIST]) {
   WEAPONS[w.id] = w;
+}
+
+export function computeElementSets(weapons: { id: WeaponId }[]): ActiveElementSet[] {
+  const counts: Record<WeaponElement, number> = {
+    fire: 0,
+    ice: 0,
+    thunder: 0,
+    blast: 0,
+    poison: 0,
+  };
+  for (const w of weapons) {
+    const def = WEAPONS[w.id];
+    if (!def) continue;
+    for (const el of def.elements) {
+      counts[el] += 1;
+    }
+  }
+  return ELEMENT_SET_IDS.map((id) => {
+    const count = counts[id];
+    const tier: 0 | 2 | 4 = count >= 4 ? 4 : count >= 2 ? 2 : 0;
+    return { id, count, tier };
+  }).filter((s) => s.count > 0);
 }
 
 export const BASE_WEAPON_IDS: WeaponId[] = BASE_WEAPONS_LIST.map((w) => w.id);

@@ -112,6 +112,41 @@ export interface CharacterDef {
   baseSpeedPct: number;
 }
 
+export type WeaponElement = 'fire' | 'ice' | 'thunder' | 'blast' | 'poison';
+
+export interface ElementSetDef {
+  id: WeaponElement;
+  name: string;
+  icon: string;
+  color: string;
+  bonus2Text: string;
+  bonus4Text: string;
+}
+
+export interface ActiveElementSet {
+  id: WeaponElement;
+  count: number;
+  tier: 0 | 2 | 4;
+}
+
+export type DevilPactId =
+  | 'glass_cannon'
+  | 'greed_king'
+  | 'lone_wolf'
+  | 'blood_frenzy'
+  | 'chaos_swarm'
+  | 'demon_forge';
+
+export interface DevilPactDef {
+  id: DevilPactId;
+  name: string;
+  icon: string;
+  color: string;
+  curseText: string;
+  blessingText: string;
+  repeatable?: boolean;
+}
+
 export interface WeaponDef {
   id: WeaponId;
   name: string;
@@ -120,6 +155,7 @@ export interface WeaponDef {
   isSuper: boolean;
   pairGroup: string;
   pairPartnerId?: WeaponId;
+  elements: WeaponElement[]; // Base weapons have 1; Super Weapons carry 2 (or [el, el] if same element) so auto-fusing preserves set counts!
   color: string;
   accentColor: string;
   baseDamage: number;
@@ -265,6 +301,9 @@ export interface HudSnapshot {
   attackPct: number;
   defensePct: number;
   speedPct: number;
+  activeElementSets: ActiveElementSet[];
+  activePacts: DevilPactId[];
+  devilAltarChoices: DevilPactId[] | null;
 }
 
 export type MapLayoutId = 'cross' | 'corridor' | 'x_shape' | 'grid' | 'ring';
@@ -302,5 +341,7 @@ export interface SerializableMidRunState {
   revivesLeft?: number;
   rerollsLeft?: number;
   collectedSecrets?: string[];
+  activePacts?: DevilPactId[];
+  usedAltars?: string[];
   discoveredWeapons: WeaponId[];
 }

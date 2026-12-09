@@ -3,6 +3,10 @@ import {
   BASE_WEAPON_IDS,
   canFuseWeapons,
   CHARACTERS,
+  computeElementSets,
+  DEVIL_PACT_IDS,
+  DEVIL_PACTS,
+  ELEMENT_SETS,
   getPairSynergy,
   getWeaponMaxLevel,
   HIDDEN_SECRETS,
@@ -28,6 +32,7 @@ import {
   BossChestEvent,
   BossChestRewardItem,
   CharacterId,
+  DevilPactId,
   HiddenSecretId,
   HudSnapshot,
   ItemId,
@@ -38,6 +43,7 @@ import {
   Season,
   SerializableMidRunState,
   SynergyDef,
+  WeaponElement,
   WeaponId,
   WeaponInstance,
 } from './types';
@@ -286,6 +292,7 @@ interface WorldChunk {
   props: WorldProp[];
   barrels: TntBarrelNode[];
   secret?: HiddenSecretNode;
+  altar?: { uid: string; x: number; y: number };
 }
 
 const WAVE_NAMES = [
@@ -408,6 +415,11 @@ export class GameEngine {
   private levelUpChoices: LevelUpChoice[] | null = null;
   private levelUpTitle: string | null = null;
   private bossChestEvent: BossChestEvent | null = null;
+  private activePacts = new Set<DevilPactId>();
+  private usedAltars = new Set<string>();
+  private devilAltarChoices: DevilPactId[] | null = null;
+  private thunderAttackCounter = 0;
+  private inSetEffect = false;
   private lastSeason: Season | null = null;
   private lastAnnouncedMinute = 0;
   private charPassiveTimer = 20;
@@ -803,6 +815,19 @@ export class GameEngine {
       }
     }
 
+    // 4. High-Risk / High-Reward Devil's Pact Altar (~8% chance per playable chunk without a secret!)
+    if (!chunk.secret && rand() < 0.085) {
+      const ax = baseX + 110 + rand() * (CHUNK_SIZE - 220);
+      const ay = baseY + 110 + rand() * (CHUNK_SIZE - 220);
+      const farFromSpawn = Math.hypot(ax - this.spawnSafeX, ay - this.spawnSafeY) > 420;
+      const hitsObs = chunk.obstacles.some(
+        (o) => ax >= o.x - 32 && ax <= o.x + o.w + 32 && ay >= o.y - 32 && ay <= o.y + o.h + 32
+      );
+      if (farFromSpawn && !hitsObs && this.isPlayablePoint(ax, ay, 72)) {
+        chunk.altar = { uid: `altar_${cx}_${cy}`, x: ax, y: ay };
+      }
+    }
+
     // Cap cache size to keep memory tiny even after long exploration
     if (this.chunkCache.size > 260) {
       const firstKey = this.chunkCache.keys().next().value;
@@ -947,6 +972,10 @@ export class GameEngine {
     this.rerollsLeft = 3;
     this.collectedSecrets.clear();
     this.explodedBarrels.clear();
+    this.activePacts.clear();
+    this.usedAltars.clear();
+    this.devilAltarChoices = null;
+    this.thunderAttackCounter = 0;
     this.secretAtkBonus = 0;
     this.secretSpeedBonus = 0;
     this.secretXpBonus = 0;
@@ -995,6 +1024,10 @@ export class GameEngine {
         : Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
     this.rerollsLeft = typeof s.rerollsLeft === 'number' ? Math.max(0, s.rerollsLeft) : 3;
     this.collectedSecrets = new Set(s.collectedSecrets ?? []);
+    this.activePacts = new Set(s.activePacts ?? []);
+    this.usedAltars = new Set(s.usedAltars ?? []);
+    this.devilAltarChoices = null;
+    this.thunderAttackCounter = 0;
     this.discoveredWeapons = new Set(s.discoveredWeapons);
 
     if (this.dinoActive) {
@@ -1037,6 +1070,8 @@ export class GameEngine {
       revivesLeft: this.revivesLeft,
       rerollsLeft: this.rerollsLeft,
       collectedSecrets: Array.from(this.collectedSecrets),
+      activePacts: Array.from(this.activePacts),
+      usedAltars: Array.from(this.usedAltars),
       discoveredWeapons: Array.from(this.discoveredWeapons),
     };
   }
@@ -1050,7 +1085,7 @@ export class GameEngine {
       const rawDt = Math.min(0.05, Math.max(0.001, (ts - this.lastTimestamp) / 1000));
       this.lastTimestamp = ts;
 
-      if (!this.paused && !this.gameOver && !this.levelUpChoices && !this.bossChestEvent) {
+      if (!this.paused && !this.gameOver && !this.levelUpChoices && !this.bossChestEvent && !this.devilAltarChoices) {
         const dt = rawDt * this.speedMult;
         this.update(dt);
       }
@@ -1199,6 +1234,113 @@ export class GameEngine {
     if (this.pendingLevelUps > 0 && !this.levelUpChoices) {
       this.openLevelUpModal();
     }
+    this.emitHud();
+  }
+
+  private openDevilAltarModal(altarUid: string) {
+    this.usedAltars.add(altarUid);
+    const eligible = DEVIL_PACT_IDS.filter(
+      (id) => DEVIL_PACTS[id].repeatable || !this.activePacts.has(id)
+    );
+    const pool = [...eligible];
+    const choices: DevilPactId[] = [];
+    while (choices.length < 3 && pool.length > 0) {
+      const idx = Math.floor(Math.random() * pool.length);
+      choices.push(pool.splice(idx, 1)[0]);
+    }
+    if (choices.length === 0) choices.push('demon_forge');
+    this.devilAltarChoices = choices;
+    soundEngine.playBossSpawn();
+    this.emitHud();
+  }
+
+  public chooseDevilPact(pactId: DevilPactId | null) {
+    if (!this.devilAltarChoices) return;
+    this.devilAltarChoices = null;
+
+    if (!pactId) {
+      this.addFloatingText(this.playerX, this.playerY - 30, '🚶 拒絕惡魔契約', '#94a3b8', 14);
+      this.emitHud();
+      return;
+    }
+
+    const def = DEVIL_PACTS[pactId];
+    if (!def) {
+      this.emitHud();
+      return;
+    }
+
+    if (!def.repeatable) {
+      this.activePacts.add(pactId);
+    }
+
+    soundEngine.playFuse(true);
+    this.shockwaves.push({
+      x: this.playerX,
+      y: this.playerY,
+      radius: 16,
+      maxRadius: 230,
+      color: def.color,
+      life: 0.6,
+      maxLife: 0.6,
+    });
+    this.spawnBurst(this.playerX, this.playerY, def.color, 26);
+
+    switch (pactId) {
+      case 'glass_cannon':
+        this.maxHp = 3;
+        this.hp = Math.min(this.hp, 3);
+        break;
+      case 'greed_king':
+        break;
+      case 'lone_wolf':
+        if (this.weapons.length > 1) {
+          let weakestIdx = 0;
+          for (let i = 1; i < this.weapons.length; i++) {
+            const cur = this.weapons[i];
+            const weak = this.weapons[weakestIdx];
+            const curScore = (WEAPONS[cur.id]?.isSuper ? 20 : 0) + cur.level;
+            const weakScore = (WEAPONS[weak.id]?.isSuper ? 20 : 0) + weak.level;
+            if (curScore < weakScore) weakestIdx = i;
+          }
+          const [sacrificed] = this.weapons.splice(weakestIdx, 1);
+          this.addFloatingText(
+            this.playerX,
+            this.playerY - 54,
+            `🐺 獻祭【${WEAPONS[sacrificed.id]?.name ?? sacrificed.id}】！`,
+            '#c084fc',
+            15
+          );
+        }
+        break;
+      case 'blood_frenzy':
+        this.hp = Math.max(1, Math.floor(this.hp / 2));
+        break;
+      case 'chaos_swarm':
+        break;
+      case 'demon_forge': {
+        this.hp = Math.max(1, this.hp - 2);
+        this.gold += 250;
+        for (let k = 0; k < 2; k++) {
+          const upgradable = this.weapons.filter((w) => w.level < getWeaponMaxLevel(w.id));
+          if (upgradable.length === 0) break;
+          const picked = upgradable[Math.floor(Math.random() * upgradable.length)];
+          const maxLv = getWeaponMaxLevel(picked.id);
+          picked.level = Math.min(maxLv, picked.level + 2);
+          this.addFloatingText(
+            this.playerX,
+            this.playerY - 46 - k * 18,
+            `🔥 ${WEAPONS[picked.id].name} → Lv.${picked.level}！`,
+            '#fb923c',
+            15
+          );
+        }
+        this.checkAutoSuperFusion();
+        break;
+      }
+    }
+
+    this.showBanner(`😈 簽訂【${def.name}】！${def.blessingText}`, 4.5);
     this.emitHud();
   }
 
@@ -1589,6 +1731,47 @@ export class GameEngine {
     this.bannerTimer = duration;
   }
 
+  private getElementTier(el: WeaponElement): 0 | 2 | 4 {
+    let count = 0;
+    for (const w of this.weapons) {
+      const def = WEAPONS[w.id];
+      if (!def) continue;
+      for (const e of def.elements) {
+        if (e === el) count += 1;
+      }
+    }
+    return count >= 4 ? 4 : count >= 2 ? 2 : 0;
+  }
+
+  private hasPact(id: DevilPactId): boolean {
+    return this.activePacts.has(id);
+  }
+
+  private getCooldownMult(): number {
+    let mult = this.synergy.id === 'old_classmates' ? 0.94 : 1;
+    if (this.getElementTier('thunder') >= 2) mult *= 0.85;
+    if (this.hasPact('blood_frenzy')) mult *= 0.7;
+    if (this.hasPact('lone_wolf')) {
+      const emptySlots = Math.max(0, MAX_WEAPON_SLOTS - this.weapons.length);
+      mult *= Math.max(0.45, 1 - emptySlots * 0.12);
+    }
+    return mult;
+  }
+
+  private getAreaMult(): number {
+    let mult = this.synergy.id === 'uncles_party' ? 1.2 : 1;
+    if (this.getElementTier('blast') >= 2) mult *= 1.25;
+    if (this.hasPact('chaos_swarm')) mult *= 1.4;
+    return mult;
+  }
+
+  private getEnemySpeedMult(): number {
+    let mult = 1;
+    if (this.hasPact('greed_king')) mult += 0.25;
+    if (this.hasPact('chaos_swarm')) mult += 0.2;
+    return mult;
+  }
+
   private getAttackMult(): number {
     const baseAtk = (CHARACTERS[this.characterId]?.baseAttackPct ?? 100) / 100;
     let mult = baseAtk + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus;
@@ -1597,6 +1780,15 @@ export class GameEngine {
     }
     if (this.partnerId === 'uncle_lanzai') mult += 0.05;
     if (this.synergy.id === 'uncle_nephew') mult += 0.08;
+    // Element Set Bonus: 🔥 Fire(2) -> +15% all weapon damage
+    if (this.getElementTier('fire') >= 2) mult += 0.15;
+    // Devil Pacts: 💀 Glass Cannon (+120%), 👑 Greed King (+4% per 100G, cap +100%), 🐺 Lone Wolf (+30% per empty slot)
+    if (this.hasPact('glass_cannon')) mult += 1.2;
+    if (this.hasPact('greed_king')) mult += Math.min(1.0, Math.floor(this.gold / 100) * 0.04);
+    if (this.hasPact('lone_wolf')) {
+      const emptySlots = Math.max(0, MAX_WEAPON_SLOTS - this.weapons.length);
+      mult += emptySlots * 0.3;
+    }
     return mult;
   }
 
@@ -1622,16 +1814,25 @@ export class GameEngine {
   private getXpMult(): number {
     const partnerBonus = this.partnerId === 'lin_salmon' ? 0.1 : 0;
     const synBonus = this.synergy.id === 'family_outing' ? 0.15 : 0;
-    return 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus + synBonus;
+    const base = 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus + synBonus;
+    return this.hasPact('chaos_swarm') ? base * 2 : base;
   }
 
   private updateHiddenSecrets(dt: number) {
     const chunks = this.getNearbyChunks(this.playerX, this.playerY);
     for (const ch of chunks) {
       const sec = ch.secret;
-      if (!sec || this.collectedSecrets.has(sec.uid)) continue;
-      if (Math.hypot(this.playerX - sec.x, this.playerY - sec.y) <= 38) {
-        this.collectHiddenSecret(sec);
+      if (sec && !this.collectedSecrets.has(sec.uid)) {
+        if (Math.hypot(this.playerX - sec.x, this.playerY - sec.y) <= 38) {
+          this.collectHiddenSecret(sec);
+        }
+      }
+      const altar = ch.altar;
+      if (altar && !this.usedAltars.has(altar.uid) && !this.devilAltarChoices) {
+        if (Math.hypot(this.playerX - altar.x, this.playerY - altar.y) <= 42) {
+          this.openDevilAltarModal(altar.uid);
+          return;
+        }
       }
     }
 
@@ -2340,14 +2541,39 @@ export class GameEngine {
       }
       w.cooldownTimer -= dt;
       if (w.cooldownTimer <= 0) {
-        // Modest steady cooldown improvement per level with strict floor
+        // Modest steady cooldown improvement per level + Thunder(2) / Devil Pact cooldown bonuses
         const cdScale = Math.max(0.62, 1 - (w.level - 1) * 0.04);
-        const synCdMult = this.synergy.id === 'old_classmates' ? 0.94 : 1;
-        const minCd = def.isSuper ? 0.9 : 0.65;
-        const cd = Math.max(minCd, def.baseCooldown * cdScale * synCdMult);
+        const cdMult = this.getCooldownMult();
+        const minCd = def.isSuper ? 0.55 : 0.4;
+        const cd = Math.max(minCd, def.baseCooldown * cdScale * cdMult);
         this.fireWeapon(w);
         w.maxCooldown = cd;
         w.cooldownTimer = cd;
+
+        // ⚡ Thunder(4) Set Bonus: every 4 weapon casts, call down Chain Lightning on 2 nearby enemies!
+        if (this.getElementTier('thunder') >= 4) {
+          this.thunderAttackCounter += 1;
+          if (this.thunderAttackCounter >= 4) {
+            this.thunderAttackCounter = 0;
+            const targets = this.enemies
+              .filter((e) => e.hp > 0 && Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 560)
+              .slice(0, 2);
+            const boltDmg = Math.round((42 + this.level * 6) * this.getAttackMult());
+            for (const t of targets) {
+              this.damageEnemy(t, boltDmg, '#facc15');
+              this.shockwaves.push({
+                x: t.x,
+                y: t.y,
+                radius: 8,
+                maxRadius: 85 * this.getAreaMult(),
+                color: '#facc15',
+                life: 0.3,
+                maxLife: 0.3,
+              });
+              this.spawnBurst(t.x, t.y, '#38bdf8', 8);
+            }
+          }
+        }
       }
     }
   }
@@ -2356,15 +2582,19 @@ export class GameEngine {
     const def = WEAPONS[w.id];
     if (!def) return;
     const lvMult = 1 + (w.level - 1) * 0.14;
-    const dmg = Math.round(def.baseDamage * lvMult * this.getAttackMult());
-    const rangeMult = this.synergy.id === 'uncles_party' ? 1.2 : 1;
+    const poisonMult =
+      this.getElementTier('poison') >= 2 && (def.pattern === 'poison_zone' || def.elements.includes('poison'))
+        ? 1.25
+        : 1;
+    const dmg = Math.round(def.baseDamage * lvMult * this.getAttackMult() * poisonMult);
+    const rangeMult = this.getAreaMult();
     const target = this.findNearestEnemy(this.playerX, this.playerY, (def.range + 220 + w.level * 22) * rangeMult);
     const baseAngle = target
       ? Math.atan2(target.y - this.playerY, target.x - this.playerX)
       : this.playerFacingRight
       ? 0
       : Math.PI;
-    const slowDur = def.slow ? 2.4 : undefined;
+    const slowDur = def.slow || this.getElementTier('ice') >= 2 ? 2.4 : undefined;
 
     switch (def.pattern) {
       case 'whip': {
@@ -3418,7 +3648,7 @@ export class GameEngine {
       }
 
       if (moveMult > 0) {
-        const spd = e.speed * moveMult;
+        const spd = e.speed * moveMult * this.getEnemySpeedMult();
         let dirX = dx / dist;
         let dirY = dy / dist;
         if (e.isTreasureGoblin) {
@@ -3883,10 +4113,23 @@ export class GameEngine {
   }
 
   private damageEnemy(e: Enemy, amount: number, color: string) {
-    // 16% base Critical Hit (+15% with Brothers Bond synergy!)
-    const critChance = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
+    // 16% base Critical Hit (+15% Brothers Bond, +25% Blood Frenzy Devil Pact!)
+    let critChance = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
+    if (this.hasPact('blood_frenzy')) critChance += 0.25;
     const isCrit = Math.random() < critChance;
-    const finalDmg = isCrit ? Math.round(amount * 1.65) : Math.round(amount);
+
+    let dmgMult = isCrit ? 1.65 : 1;
+    // ❄️ Ice(2): all hits slow briefly & deal +35% dmg to slowed/frozen enemies!
+    if (this.getElementTier('ice') >= 2) {
+      if (e.slowTimer > 0 || this.freezeTimer > 0) dmgMult *= 1.35;
+      e.slowTimer = Math.max(e.slowTimer, 1.5);
+    }
+    // ☠️ Poison(4): +30% erosion damage to Mini-Bosses & Dinosaurs!
+    if (this.getElementTier('poison') >= 4 && (e.isMiniBoss || e.isDino)) {
+      dmgMult *= 1.3;
+    }
+
+    const finalDmg = Math.max(1, Math.round(amount * dmgMult));
     e.hp -= finalDmg;
     e.hurtTimer = isCrit ? 0.16 : 0.1;
     soundEngine.playHit(isCrit);
@@ -3900,6 +4143,29 @@ export class GameEngine {
 
     // Crisp hit impact sparks!
     this.spawnBurst(e.x, e.y, isCrit ? '#fef08a' : '#ffffff', isCrit ? 6 : 3);
+
+    // 💥 Blast(4): Critical hits trigger a 115px blast shockwave!
+    if (isCrit && !this.inSetEffect && this.getElementTier('blast') >= 4) {
+      this.inSetEffect = true;
+      const blastR = 115 * this.getAreaMult();
+      const blastDmg = Math.max(12, Math.round(finalDmg * 0.55));
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 10,
+        maxRadius: blastR,
+        color: '#f43f5e',
+        life: 0.28,
+        maxLife: 0.28,
+      });
+      for (const other of this.enemies) {
+        if (other !== e && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= blastR) {
+          other.hp -= blastDmg;
+          other.hurtTimer = 0.1;
+        }
+      }
+      this.inSetEffect = false;
+    }
 
     this.addFloatingText(
       e.x + (Math.random() - 0.5) * 18,
@@ -3918,6 +4184,54 @@ export class GameEngine {
       e.isDino ? '#22c55e' : e.isMiniBoss || e.isTreasureGoblin ? '#facc15' : e.isElite ? '#fde047' : '#a3e635',
       e.isDino ? 45 : e.isMiniBoss || e.isTreasureGoblin ? 34 : e.isElite ? 16 : 7
     );
+
+    // 🔥 Fire(4): Enemies explode in flames on death (115px AoE)!
+    if (!this.inSetEffect && this.getElementTier('fire') >= 4) {
+      this.inSetEffect = true;
+      const fireR = 115 * this.getAreaMult();
+      const fireDmg = Math.round((34 + this.level * 5) * this.getAttackMult());
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 8,
+        maxRadius: fireR,
+        color: '#fb923c',
+        life: 0.28,
+        maxLife: 0.28,
+      });
+      for (const other of this.enemies) {
+        if (other !== e && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= fireR) {
+          other.hp -= fireDmg;
+          other.hurtTimer = 0.1;
+        }
+      }
+      this.inSetEffect = false;
+    }
+
+    // ❄️ Ice(4): Killing slowed/frozen enemies bursts out 4 homing ice shards!
+    if ((e.slowTimer > 0 || this.freezeTimer > 0) && this.getElementTier('ice') >= 4 && this.projectiles.length < 240) {
+      const shardDmg = Math.round((24 + this.level * 4) * this.getAttackMult());
+      for (let i = 0; i < 4; i++) {
+        const ang = (Math.PI * 2 * i) / 4 + Math.random() * 0.4;
+        this.projectiles.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(ang) * 380,
+          vy: Math.sin(ang) * 380,
+          radius: 7,
+          damage: shardDmg,
+          color: '#38bdf8',
+          accentColor: '#e0f2fe',
+          life: 1.1,
+          maxLife: 1.1,
+          pierce: 2,
+          hitIds: new Set([e.id]),
+          kind: 'arrow',
+          homing: true,
+          slowDuration: 1.5,
+        });
+      }
+    }
 
     if (e.isDino) {
       this.dinoKilled = true;
@@ -4067,7 +4381,8 @@ export class GameEngine {
         if (p.kind === 'xp') {
           this.gainXp(Math.round(p.value * this.getXpMult()));
         } else if (p.kind === 'gold') {
-          const goldVal = this.synergy.id === 'uncles_party' ? Math.round(p.value * 1.25) : p.value;
+          let goldVal = this.synergy.id === 'uncles_party' ? Math.round(p.value * 1.25) : p.value;
+          if (this.hasPact('greed_king')) goldVal *= 2;
           this.gold += goldVal;
           soundEngine.playCoin();
           this.addFloatingText(this.playerX, this.playerY - 22, `+${goldVal}G`, '#fde047', 12);
@@ -4766,6 +5081,50 @@ export class GameEngine {
         ctx.fill();
         ctx.restore();
       }
+    }
+
+    // 4.4 High-Risk / High-Reward Devil's Pact Altars (😈 惡魔契約祭壇)
+    for (const ch of visibleChunks) {
+      const altar = ch.altar;
+      if (!altar || this.usedAltars.has(altar.uid)) continue;
+      const pulse = 0.72 + Math.sin(nowSec * 3.2 + altar.x * 0.01) * 0.18;
+      ctx.save();
+      // Soft dark-crimson aura
+      const ag = ctx.createRadialGradient(altar.x, altar.y, 4, altar.x, altar.y, 42);
+      ag.addColorStop(0, 'rgba(244, 63, 94, 0.45)');
+      ag.addColorStop(0.55, 'rgba(147, 51, 234, 0.25)');
+      ag.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(altar.x, altar.y, 42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Obsidian pedestal + crimson rune border
+      ctx.fillStyle = '#181024';
+      ctx.fillRect(altar.x - 18, altar.y - 4, 36, 16);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(altar.x - 18, altar.y - 4, 36, 16);
+
+      // Pulsing outer rune ring
+      ctx.globalAlpha = pulse * 0.75;
+      ctx.strokeStyle = '#c084fc';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(altar.x, altar.y, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Floating Devil Emblem & Label
+      ctx.globalAlpha = 1;
+      ctx.font = '20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('😈', altar.x, altar.y - 16 + Math.sin(nowSec * 2.8) * 3);
+      ctx.font = '900 10px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#fda4af';
+      ctx.fillText('惡魔契約祭壇', altar.x, altar.y + 22);
+      ctx.restore();
     }
 
     // 4.5 Hidden Map Secret Shrines (Soft glowing collectible relics scattered across the 4-season world!)
@@ -5537,6 +5896,18 @@ export class GameEngine {
           ctx.arc(rx, ry, 3, 0, Math.PI * 2);
           ctx.fill();
         }
+        if (ch.altar && !this.usedAltars.has(ch.altar.uid)) {
+          const rx = mmCx + (ch.altar.x - this.playerX) * mmScale;
+          const ry = mmCy + (ch.altar.y - this.playerY) * mmScale;
+          ctx.fillStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.moveTo(rx, ry - 4);
+          ctx.lineTo(rx + 4, ry);
+          ctx.lineTo(rx, ry + 4);
+          ctx.lineTo(rx - 4, ry);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -5610,6 +5981,9 @@ export class GameEngine {
       attackPct: Math.round(this.getAttackMult() * 100),
       defensePct: this.getDefensePct(),
       speedPct: Math.round((this.getMoveSpeed() / 225) * 100),
+      activeElementSets: computeElementSets(this.weapons),
+      activePacts: Array.from(this.activePacts),
+      devilAltarChoices: this.devilAltarChoices ? [...this.devilAltarChoices] : null,
     });
   }
 }
