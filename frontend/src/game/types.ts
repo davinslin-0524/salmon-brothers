@@ -236,6 +236,7 @@ export interface HudSnapshot {
   dinoActive: boolean;
   dinoHp: number;
   dinoMaxHp: number;
+  dinoCount: number;
   dinoKilled: boolean;
   bossName: string | null;
   bossHp: number;

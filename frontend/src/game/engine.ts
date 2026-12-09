@@ -107,6 +107,7 @@ interface Enemy {
   walkPhase: number;
   facingRight: boolean;
   isDino?: boolean;
+  dinoTier?: number;
   isElite?: boolean;
   isMiniBoss?: boolean;
   bossName?: string;
@@ -114,6 +115,30 @@ interface Enemy {
   bossSkillCount?: number;
   isTreasureGoblin?: boolean;
   fleeTimer?: number;
+}
+
+type SuperFusionStyle =
+  | 'plasma_cross'
+  | 'frostfire_vortex'
+  | 'nuke_ring'
+  | 'void_collapse'
+  | 'acid_wave'
+  | 'phantom_scythes'
+  | 'slime_crown'
+  | 'mjolnir_bolts'
+  | 'celestial_star'
+  | 'world_vines'
+  | 'volcano_eruption'
+  | 'aurora_prism';
+
+interface SuperFusionAnim {
+  weaponId: WeaponId;
+  weaponName: string;
+  color: string;
+  accent: string;
+  style: SuperFusionStyle;
+  elapsed: number;
+  duration: number;
 }
 
 interface PlayerProjectile {
@@ -340,7 +365,10 @@ export class GameEngine {
   private stageCleared = false;
   private dinoActive = false;
   private dinoKilled = false;
+  private dinoSpawnTimer = 30;
+  private dinoWaveCount = 0;
   private postDinoBonusTimer = 0;
+  private fusionAnims: SuperFusionAnim[] = [];
 
   // Weapons & Items
   private weapons: WeaponInstance[] = [];
@@ -806,6 +834,9 @@ export class GameEngine {
     this.goblinEventTimer = 115;
     this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
+    this.dinoSpawnTimer = 30;
+    this.dinoWaveCount = 0;
+    this.fusionAnims = [];
     const startSeason = this.getSeasonAt(spawnX, spawnY);
     this.showBanner(
       `${this.synergy.icon} 羈絆【${this.synergy.name}】啟動！降落於 ${SEASON_PALETTES[startSeason].label}`,
@@ -830,6 +861,9 @@ export class GameEngine {
     this.stageCleared = s.stageCleared;
     this.dinoActive = s.dinoActive;
     this.dinoKilled = s.dinoKilled;
+    this.dinoWaveCount = this.dinoActive ? Math.max(1, Math.floor(Math.max(0, this.elapsedSeconds - STAGE_DURATION_SECONDS) / 30) + 1) : 0;
+    this.dinoSpawnTimer = 30;
+    this.fusionAnims = [];
     this.weapons = s.weapons.filter((w) => Boolean(WEAPONS[w.id])).slice(0, MAX_WEAPON_SLOTS).map((w) => ({ ...w }));
     this.items = [s.items[0] ?? null, s.items[1] ?? null, s.items[2] ?? null];
     this.ultCooldown = s.ultCooldown;
@@ -843,8 +877,8 @@ export class GameEngine {
     this.collectedSecrets = new Set(s.collectedSecrets ?? []);
     this.discoveredWeapons = new Set(s.discoveredWeapons);
 
-    if (this.dinoActive && !this.dinoKilled) {
-      this.spawnDinosaur(s.dinoHp || undefined);
+    if (this.dinoActive) {
+      this.spawnDinosaur(s.dinoHp || undefined, Math.max(1, this.dinoWaveCount));
     }
     this.showBanner('已載入上次存檔，繼續戰鬥！', 3);
   }
@@ -1007,6 +1041,7 @@ export class GameEngine {
         this.gold += 60;
         soundEngine.playCoin();
       }
+      this.checkAutoSuperFusion();
     }
 
     this.levelUpChoices = null;
@@ -1115,6 +1150,7 @@ export class GameEngine {
       }
     }
 
+    this.checkAutoSuperFusion();
     soundEngine.playBossChest();
     this.bossChestEvent = { tier, title, bonusGold, rewards };
     this.emitHud();
@@ -1167,6 +1203,7 @@ export class GameEngine {
       id: check.resultId,
       level: check.resultLevel,
       cooldownTimer: 0.1,
+      maxCooldown: WEAPONS[check.resultId]?.baseCooldown ?? 1.0,
     };
     this.discoveredWeapons.add(check.resultId);
     soundEngine.playFuse(Boolean(check.isSuper));
@@ -1174,20 +1211,70 @@ export class GameEngine {
       x: this.playerX,
       y: this.playerY,
       radius: 10,
-      maxRadius: check.isSuper ? 220 : 120,
+      maxRadius: check.isSuper ? 240 : 120,
       color: WEAPONS[check.resultId].color,
-      life: 0.45,
-      maxLife: 0.45,
+      life: 0.5,
+      maxLife: 0.5,
     });
     const label = check.isSuper
-      ? `超武融合！${WEAPONS[check.resultId].name} Lv.${check.resultLevel}`
+      ? `✨ 自動融合超武！【${WEAPONS[check.resultId].name}】`
       : `融合升級！${WEAPONS[check.resultId].name} Lv.${check.resultLevel}`;
     this.addFloatingText(this.playerX, this.playerY - 40, label, '#fde047', check.isSuper ? 19 : 16);
     if (check.isSuper) {
-      this.showBanner(`✨ 超武誕生：${WEAPONS[check.resultId].name}！`, 2.6);
+      this.triggerSuperFusionAnim(check.resultId);
+      this.showBanner(`✨ 超武自動融合覺醒：【${WEAPONS[check.resultId].name}】！`, 3.4);
     }
     this.emitHud();
     return true;
+  }
+
+  private checkAutoSuperFusion() {
+    let fusedAny = true;
+    while (fusedAny) {
+      fusedAny = false;
+      for (let i = 0; i < this.weapons.length && !fusedAny; i++) {
+        for (let j = i + 1; j < this.weapons.length; j++) {
+          const check = canFuseWeapons(this.weapons[i], this.weapons[j]);
+          if (check.canFuse && check.isSuper) {
+            this.fuseWeaponSlots(i, j);
+            fusedAny = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private triggerSuperFusionAnim(weaponId: WeaponId) {
+    const def = WEAPONS[weaponId];
+    if (!def) return;
+    const styleMap: Record<string, SuperFusionStyle> = {
+      plasma_greatsword: 'plasma_cross',
+      frostfire_storm: 'frostfire_vortex',
+      nuke_creeper: 'nuke_ring',
+      void_hammer: 'void_collapse',
+      acid_tsunami: 'acid_wave',
+      phantom_scythe: 'phantom_scythes',
+      royal_slime_king: 'slime_crown',
+      mjolnir_storm: 'mjolnir_bolts',
+      celestial_nova: 'celestial_star',
+      world_tree_wrath: 'world_vines',
+      volcano_titan: 'volcano_eruption',
+      aurora_prism: 'aurora_prism',
+    };
+    const style: SuperFusionStyle = styleMap[weaponId] ?? 'celestial_star';
+    this.fusionAnims.push({
+      weaponId,
+      weaponName: def.name,
+      color: def.color,
+      accent: def.accentColor,
+      style,
+      elapsed: 0,
+      duration: 1.55,
+    });
+    // Celebratory radial particle burst using the super weapon's theme colors
+    this.spawnBurst(this.playerX, this.playerY, def.color, 26);
+    this.spawnBurst(this.playerX, this.playerY, def.accentColor, 18);
   }
 
   public useItemSlot(slotIndex: number) {
@@ -1517,6 +1604,7 @@ export class GameEngine {
           const maxLv = getWeaponMaxLevel(picked.id);
           picked.level = Math.min(maxLv, picked.level + 1);
           this.addFloatingText(this.playerX, this.playerY - 52, `${WEAPONS[picked.id].name} Lv.${picked.level}!`, '#fde047', 16);
+          this.checkAutoSuperFusion();
         }
         break;
       }
@@ -1653,9 +1741,9 @@ export class GameEngine {
       }
     }
 
-    // Every 3 minutes (180s): Monster Wave Evolution + Named Mini-Boss!
+    // Every 3 minutes (180s): Monster Wave Evolution + Named Mini-Boss (paused once Dinosaur arrives!)
     const nextWave = Math.min(5, Math.floor(this.elapsedSeconds / 180) + 1);
-    if (nextWave > this.currentWaveTier) {
+    if (nextWave > this.currentWaveTier && !this.dinoActive) {
       this.currentWaveTier = nextWave;
       soundEngine.playBossSpawn();
       const bossName = this.spawnWaveElite(nextWave);
@@ -1663,23 +1751,42 @@ export class GameEngine {
       this.spawnSurroundRing(Math.round((16 + nextWave * 4) * this.getMinuteScale()));
     }
 
-    // 15-minute mark: Stage Clear + Dinosaur Climax!
+    // 15-minute mark: Stage Clear + Pure Dinosaur Boss Rush (clear all small mobs + stronger Dino every 30s!)
     if (!this.stageCleared && this.elapsedSeconds >= STAGE_DURATION_SECONDS) {
       this.stageCleared = true;
       this.dinoActive = true;
+      this.dinoWaveCount = 1;
+      this.dinoSpawnTimer = 30;
+      // Clear all small mobs, elites, mini-bosses, and enemy bullets so only Dinosaurs remain!
+      this.enemies = this.enemies.filter((e) => e.isDino);
+      this.enemyBullets = [];
       soundEngine.playVictory();
       setTimeout(() => soundEngine.playDinoRoar(), 450);
-      this.showBanner('🎉 撐過 15 分鐘！關卡突破！警告：巨型恐龍來清場了（碰到即死）！', 6);
-      this.spawnDinosaur();
+      this.showBanner('🎉 撐過 15 分鐘！小怪全數退散！🦖 恐龍 Lv.1 降臨（每 30 秒再增援更強恐龍）！', 6);
+      this.spawnDinosaur(undefined, 1);
     }
 
-    if (this.dinoActive && !this.dinoKilled) {
+    if (this.dinoActive) {
+      // Every 30 seconds, spawn another stronger Dinosaur!
+      this.dinoSpawnTimer -= dt;
+      if (this.dinoSpawnTimer <= 0) {
+        this.dinoSpawnTimer += 30;
+        this.dinoWaveCount += 1;
+        this.spawnDinosaur(undefined, this.dinoWaveCount);
+        soundEngine.playDinoRoar();
+        const aliveDinos = this.enemies.filter((e) => e.isDino).length;
+        this.showBanner(
+          `🦖 恐龍增援！更強的【暴怒恐龍 Lv.${this.dinoWaveCount}】降臨！（場上共 ${aliveDinos} 隻）`,
+          4.5
+        );
+      }
+
       this.postDinoBonusTimer += dt;
       if (this.postDinoBonusTimer >= 10) {
         this.postDinoBonusTimer -= 10;
-        const bonus = 50;
+        const bonus = 50 + Math.max(0, this.dinoWaveCount - 1) * 15;
         this.gold += bonus;
-        this.addFloatingText(this.playerX, this.playerY - 40, `恐龍追擊生存獎金 +${bonus}G!`, '#fde047', 16);
+        this.addFloatingText(this.playerX, this.playerY - 40, `恐龍生存獎金 +${bonus}G!`, '#fde047', 16);
       }
     }
 
@@ -2916,6 +3023,9 @@ export class GameEngine {
   }
 
   private updateSpawning(dt: number) {
+    // Once the 15-minute Dinosaur arrives, no normal mobs spawn on the field!
+    if (this.dinoActive) return;
+
     const minScale = this.getMinuteScale();
     const maxCap = Math.round(320 * minScale); // 320 -> 480 at +50% cap!
 
@@ -3104,12 +3214,14 @@ export class GameEngine {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  private spawnDinosaur(overrideHp?: number) {
+  private spawnDinosaur(overrideHp?: number, tier = 1) {
     const ang = Math.random() * Math.PI * 2;
-    const sx = this.playerX + Math.cos(ang) * 420;
-    const sy = this.playerY + Math.sin(ang) * 420;
+    const sx = this.playerX + Math.cos(ang) * 430;
+    const sy = this.playerY + Math.sin(ang) * 430;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(9000 * stage.difficultyMult);
+    const hpScale = 1 + (tier - 1) * 0.55;
+    const spdScale = 1 + Math.min(1.2, (tier - 1) * 0.12);
+    const maxHp = Math.round(9000 * stage.difficultyMult * hpScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: 'dino',
@@ -3117,11 +3229,11 @@ export class GameEngine {
       y: sy,
       vx: 0,
       vy: 0,
-      radius: 44,
+      radius: Math.min(64, 44 + (tier - 1) * 3),
       hp: overrideHp ?? maxHp,
       maxHp,
-      speed: 192 + this.stageId * 14,
-      xpValue: 500,
+      speed: Math.round((192 + this.stageId * 14) * spdScale),
+      xpValue: 500 + (tier - 1) * 200,
       goldChance: 1,
       shootTimer: 99,
       slowTimer: 0,
@@ -3129,6 +3241,7 @@ export class GameEngine {
       walkPhase: 0,
       facingRight: true,
       isDino: true,
+      dinoTier: tier,
     });
   }
 
@@ -3247,8 +3360,6 @@ export class GameEngine {
           if (!e.isDino) {
             this.damageEnemy(e, 70 * dt * 10, '#facc15');
           }
-        } else if (e.isDino) {
-          this.handlePlayerHit(true);
         } else if (this.hurtIFrames <= 0) {
           this.handlePlayerHit(false);
         }
@@ -3481,15 +3592,8 @@ export class GameEngine {
     }
 
     const defPct = this.getDefensePct();
-    if (defPct > 0 && Math.random() * 100 < defPct) {
-      this.hurtIFrames = 0.55;
-      soundEngine.playPickup();
-      this.addFloatingText(this.playerX, this.playerY - 26, '🛡️ 格擋！', '#38bdf8', 15);
-      return;
-    }
-
     this.hp = Math.max(0, this.hp - 1);
-    this.hurtIFrames = 0.8 + defPct * 0.01;
+    this.hurtIFrames = 0.45 + defPct * 0.022;
     soundEngine.playHurt();
     this.addFloatingText(this.playerX, this.playerY - 26, '-1 ♥', '#ef4444', 16);
 
@@ -3596,10 +3700,11 @@ export class GameEngine {
 
     if (e.isDino) {
       this.dinoKilled = true;
-      const bonus = 500 * this.stageId;
+      const tier = e.dinoTier ?? 1;
+      const bonus = 500 * this.stageId * tier;
       this.gold += bonus;
       soundEngine.playVictory();
-      this.showBanner(`🦖 不可思議！你竟然擊殺了清場恐龍！獲得屠龍賞金 +${bonus}G！`, 6);
+      this.showBanner(`🦖 屠龍成功！擊殺【恐龍 Lv.${tier}】獲得屠龍賞金 +${bonus}G！`, 5);
       return;
     }
 
@@ -3925,6 +4030,10 @@ export class GameEngine {
       const t = 1 - s.life / s.maxLife;
       s.radius = s.maxRadius * t;
       return s.life > 0;
+    });
+    this.fusionAnims = this.fusionAnims.filter((fa) => {
+      fa.elapsed += dt;
+      return fa.elapsed < fa.duration;
     });
   }
 
@@ -4527,6 +4636,267 @@ export class GameEngine {
       ctx.restore();
     }
 
+    // 5b. Distinct Super Weapon Auto-Fusion Animations (12 unique themes, smooth & eye-friendly!)
+    for (const fa of this.fusionAnims) {
+      const p = Math.min(1, fa.elapsed / fa.duration);
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      const fade = p < 0.15 ? p / 0.15 : p > 0.72 ? Math.max(0, (1 - p) / 0.28) : 1;
+      const cx = this.playerX;
+      const cy = this.playerY;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.globalAlpha = fade * 0.85;
+
+      // Soft ambient aura backdrop
+      const auraR = 30 + easeOut * 145;
+      const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, auraR);
+      grad.addColorStop(0, `${fa.accent}44`);
+      grad.addColorStop(0.55, `${fa.color}28`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      switch (fa.style) {
+        case 'plasma_cross': {
+          // Twin neon plasma cross-slashes rotating smoothly
+          ctx.rotate(easeOut * 0.65);
+          const len = 35 + easeOut * 165;
+          for (let i = 0; i < 4; i++) {
+            ctx.rotate(Math.PI / 2);
+            ctx.strokeStyle = i % 2 === 0 ? fa.color : fa.accent;
+            ctx.lineWidth = 7 * (1 - p * 0.45);
+            ctx.beginPath();
+            ctx.moveTo(-len, 0);
+            ctx.lineTo(len, 0);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = fa.accent;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 26 + easeOut * 115, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        }
+        case 'frostfire_vortex': {
+          // Twin fire & frost spiral arms
+          for (let arm = 0; arm < 2; arm++) {
+            ctx.strokeStyle = arm === 0 ? '#ff6b6b' : '#38bdf8';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            for (let step = 0; step <= 26; step++) {
+              const t = step / 26;
+              const ang = arm * Math.PI + t * Math.PI * 3.2 + p * 5.2;
+              const r = t * (35 + easeOut * 135);
+              const px = Math.cos(ang) * r;
+              const py = Math.sin(ang) * r;
+              if (step === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          break;
+        }
+        case 'nuke_ring': {
+          // Expanding radioactive hex ring + inner core
+          for (let ring = 0; ring < 2; ring++) {
+            const rr = 28 + easeOut * (ring === 0 ? 155 : 95);
+            ctx.strokeStyle = ring === 0 ? fa.color : fa.accent;
+            ctx.lineWidth = ring === 0 ? 5 : 3;
+            ctx.beginPath();
+            for (let k = 0; k <= 6; k++) {
+              const a = (k * Math.PI) / 3 + p * (ring === 0 ? 1.4 : -1.8);
+              const px = Math.cos(a) * rr;
+              const py = Math.sin(a) * rr;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          break;
+        }
+        case 'void_collapse': {
+          // Gravity implosion -> expanding cyan-purple shock rings
+          const implR = p < 0.35 ? 120 * (1 - p / 0.35) + 18 : 18 + ((p - 0.35) / 0.65) * 155;
+          ctx.strokeStyle = fa.color;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(0, 0, implR, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let k = 0; k < 8; k++) {
+            const a = (Math.PI * 2 * k) / 8 + p * 2.4;
+            ctx.fillStyle = fa.accent;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * implR, Math.sin(a) * implR, 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          break;
+        }
+        case 'acid_wave': {
+          // 3 concentric emerald-teal tsunami ripples + bubbles
+          for (let rIdx = 0; rIdx < 3; rIdx++) {
+            const rr = 22 + easeOut * (70 + rIdx * 42);
+            ctx.strokeStyle = rIdx % 2 === 0 ? fa.color : fa.accent;
+            ctx.lineWidth = 4 - rIdx * 0.7;
+            ctx.beginPath();
+            ctx.arc(0, 0, rr, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          for (let b = 0; b < 10; b++) {
+            const a = (Math.PI * 2 * b) / 10 + p * 1.6;
+            const br = 30 + easeOut * (85 + (b % 3) * 26);
+            ctx.fillStyle = fa.accent;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * br, Math.sin(a) * br, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          break;
+        }
+        case 'phantom_scythes': {
+          // 6 orbiting spectral crescent scythe arcs
+          const orbitR = 32 + easeOut * 118;
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI * 2 * k) / 6 + p * 4.5;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.strokeStyle = k % 2 === 0 ? fa.color : fa.accent;
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(orbitR * 0.5, 0, 42, -0.85, 0.85);
+            ctx.stroke();
+            ctx.restore();
+          }
+          break;
+        }
+        case 'slime_crown': {
+          // Bouncing emerald slime orbs + golden crown ring
+          const r = 26 + easeOut * 125;
+          for (let k = 0; k < 8; k++) {
+            const a = (Math.PI * 2 * k) / 8 + p * 2.2;
+            const bounce = Math.abs(Math.sin(p * Math.PI * 3 + k)) * 18;
+            ctx.fillStyle = k % 2 === 0 ? fa.color : fa.accent;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * (r + bounce), Math.sin(a) * (r + bounce), 8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        }
+        case 'mjolnir_bolts': {
+          // 8 radial jagged thunderbolts striking outward
+          const len = 35 + easeOut * 145;
+          ctx.strokeStyle = fa.color;
+          ctx.lineWidth = 3.5;
+          for (let k = 0; k < 8; k++) {
+            const a = (Math.PI * 2 * k) / 8 + p * 0.7;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.beginPath();
+            ctx.moveTo(14, 0);
+            ctx.lineTo(len * 0.4, -10);
+            ctx.lineTo(len * 0.68, 9);
+            ctx.lineTo(len, 0);
+            ctx.stroke();
+            ctx.restore();
+          }
+          break;
+        }
+        case 'celestial_star': {
+          // Rotating 8-point starlight constellation
+          ctx.rotate(p * 1.9);
+          const outer = 34 + easeOut * 138;
+          const inner = outer * 0.42;
+          ctx.strokeStyle = fa.accent;
+          ctx.fillStyle = `${fa.color}33`;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          for (let k = 0; k < 16; k++) {
+            const r = k % 2 === 0 ? outer : inner;
+            const a = (Math.PI * k) / 8;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          break;
+        }
+        case 'world_vines': {
+          // 8 blooming emerald vine curves + glowing leaves
+          const maxLen = 30 + easeOut * 135;
+          for (let k = 0; k < 8; k++) {
+            const a = (Math.PI * 2 * k) / 8;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.strokeStyle = fa.color;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(10, 0);
+            ctx.quadraticCurveTo(maxLen * 0.5, 22 * Math.sin(p * 4 + k), maxLen, 0);
+            ctx.stroke();
+            ctx.fillStyle = fa.accent;
+            ctx.beginPath();
+            ctx.arc(maxLen, 0, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          break;
+        }
+        case 'volcano_eruption': {
+          // Fiery magma ring + 6 orbiting ember meteors
+          const r = 28 + easeOut * 132;
+          ctx.strokeStyle = fa.color;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI * 2 * k) / 6 + p * 3.4;
+            ctx.fillStyle = fa.accent;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 7.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          break;
+        }
+        case 'aurora_prism': {
+          // 6 rotating prismatic light beams
+          const prismColors = ['#00e5ff', '#818cf8', '#f472b6', '#4ade80', '#facc15', '#38bdf8'];
+          const len = 40 + easeOut * 150;
+          ctx.rotate(p * 2.2);
+          for (let k = 0; k < 6; k++) {
+            ctx.rotate(Math.PI / 3);
+            ctx.strokeStyle = prismColors[k];
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(16, 0);
+            ctx.lineTo(len, 0);
+            ctx.stroke();
+          }
+          break;
+        }
+      }
+
+      // Crisp rising Super Weapon Awakening Title
+      ctx.globalAlpha = fade;
+      ctx.font = '900 15px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0c0e14';
+      const ty = -54 - easeOut * 22;
+      ctx.fillText(`✨ 超武覺醒：${fa.weaponName} ✨`, 1, ty + 1);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`✨ 超武覺醒：${fa.weaponName} ✨`, 0, ty);
+      ctx.restore();
+    }
+
     // 6. Pickups (High-contrast distinct silhouettes so XP & Gold NEVER blend into map terrain!)
     for (const p of this.pickups) {
       if (Math.abs(p.x - this.playerX) > w * 0.65 || Math.abs(p.y - this.playerY) > h * 0.65) continue;
@@ -4667,6 +5037,12 @@ export class GameEngine {
         ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
         ctx.fillStyle = e.isDino ? '#ef4444' : e.isElite ? '#facc15' : '#4ade80';
         ctx.fillRect(bx, by, Math.max(0, (e.hp / e.maxHp) * bw), bh);
+        if (e.isDino) {
+          ctx.font = '900 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText(`🦖 恐龍 Lv.${e.dinoTier ?? 1}`, e.x, by - 4);
+        }
       }
     }
 
@@ -4946,7 +5322,9 @@ export class GameEngine {
   }
 
   private emitHud() {
-    const dino = this.enemies.find((e) => e.isDino);
+    const dinos = this.enemies.filter((e) => e.isDino);
+    const totalDinoHp = dinos.reduce((sum, d) => sum + Math.max(0, Math.round(d.hp)), 0);
+    const totalDinoMaxHp = dinos.reduce((sum, d) => sum + d.maxHp, 0);
     const boss = this.enemies.find((e) => e.isMiniBoss);
     this.onHudUpdate({
       hp: this.hp,
@@ -4963,8 +5341,9 @@ export class GameEngine {
       season: this.getSeasonAt(this.playerX, this.playerY),
       stageCleared: this.stageCleared,
       dinoActive: this.dinoActive,
-      dinoHp: dino ? Math.max(0, Math.round(dino.hp)) : 0,
-      dinoMaxHp: dino ? dino.maxHp : 0,
+      dinoHp: totalDinoHp,
+      dinoMaxHp: totalDinoMaxHp,
+      dinoCount: dinos.length,
       dinoKilled: this.dinoKilled,
       bossName: boss ? boss.bossName ?? '區域小Boss' : null,
       bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,

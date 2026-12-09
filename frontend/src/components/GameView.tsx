@@ -286,8 +286,10 @@ export const GameView: React.FC<Props> = ({
                 <span style={{ fontSize: 10, color: '#94a3b8' }}>/{formatClock(STAGE_DURATION_SECONDS)}</span>
               </div>
               <div style={{ fontSize: 10, color: hud.dinoActive ? '#f87171' : hud.bossName ? '#c084fc' : '#fde047', fontWeight: 800 }}>
-                {hud.dinoActive && !hud.dinoKilled
-                  ? `🦖恐龍 HP:${hud.dinoHp}`
+                {hud.dinoActive && hud.dinoCount > 0
+                  ? `🦖恐龍×${hud.dinoCount} HP:${hud.dinoHp}`
+                  : hud.dinoActive
+                  ? `🦖下一隻恐龍即將增援...`
                   : hud.bossName
                   ? `👑${hud.bossName} HP:${hud.bossHp}`
                   : `${
@@ -735,7 +737,7 @@ export const GameView: React.FC<Props> = ({
                                         padding: '1px 5px',
                                       }}
                                     >
-                                      {readyToFuseNow ? '🔥可立即融合' : '⚡可融合'}
+                                      {readyToFuseNow ? '🔥選取自動融合' : '⚡可融合'}
                                     </span>
                                   )}
                                   <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047' }}>
@@ -788,8 +790,8 @@ export const GameView: React.FC<Props> = ({
                                       }}
                                     >
                                       {readyToFuseNow
-                                        ? `🔥 選取即達雙 Lv.5！可與【${partnerName}】融合超武${superName ? `「${superName}」` : ''}`
-                                        : `⚡ 可與已持有【${partnerName} L${ownedPartner.level}】融合超武${superName ? `「${superName}」` : ''}（雙 Lv.5）`}
+                                        ? `🔥 選取即達雙 Lv.5！自動融合超武${superName ? `「${superName}」` : ''}`
+                                        : `⚡ 可與已持有【${partnerName} L${ownedPartner.level}】自動融合超武${superName ? `「${superName}」` : ''}（雙 Lv.5）`}
                                     </div>
                                   )}
                                   {ch.isUpgrade && (
