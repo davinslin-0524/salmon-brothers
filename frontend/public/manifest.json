@@ -1,0 +1,25 @@
+{
+  "name": "鮭魚兄弟雙人成行",
+  "short_name": "鮭魚兄弟",
+  "description": "麥塊像素風格雙人成行彈幕 Roguelike 生存冒險遊戲",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14171f",
+  "theme_color": "#16221c",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
