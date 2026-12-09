@@ -8,6 +8,7 @@ import {
   HIDDEN_SECRETS,
   ITEM_IDS,
   ITEMS,
+  MAP_LAYOUTS,
   MAX_WEAPON_SLOTS,
   STAGE_DURATION_SECONDS,
   STAGES,
@@ -31,6 +32,8 @@ import {
   HudSnapshot,
   ItemId,
   LevelUpChoice,
+  MapLayoutChoice,
+  MapLayoutId,
   PlayerUpgrades,
   Season,
   SerializableMidRunState,
@@ -250,7 +253,7 @@ interface Shockwave {
   maxLife: number;
 }
 
-const WORLD_HALF = 12000; // 10x+ expanded giant 24,000 x 24,000 world!
+const WORLD_HALF = 40000; // 10x+ expanded colossal 80,000 x 80,000 world!
 const TILE_SIZE = 48;
 const CHUNK_SIZE = TILE_SIZE * 12; // 576x576 per chunk
 
@@ -429,6 +432,7 @@ export class GameEngine {
   private shockwaves: Shockwave[] = [];
   private spawnTimer = 0.2;
   private ringSpawnTimer = 26;
+  private mapLayout: MapLayoutId = 'cross';
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -436,6 +440,7 @@ export class GameEngine {
       stageId: number;
       characterId: CharacterId;
       partnerId: CharacterId;
+      mapLayout?: MapLayoutChoice;
       upgrades: PlayerUpgrades;
       restoredState?: SerializableMidRunState | null;
       onHudUpdate: (hud: HudSnapshot) => void;
@@ -455,6 +460,15 @@ export class GameEngine {
     this.ultMaxCooldown = this.synergy.id === 'brothers_bond' ? 17 : 20;
     this.worldSeed = config.restoredState?.worldSeed ?? Math.floor(Math.random() * 900000 + 10000);
 
+    if (config.restoredState?.mapLayout) {
+      this.mapLayout = config.restoredState.mapLayout;
+    } else if (config.mapLayout && config.mapLayout !== 'random') {
+      this.mapLayout = config.mapLayout;
+    } else {
+      const picked = MAP_LAYOUTS[Math.floor(Math.random() * MAP_LAYOUTS.length)];
+      this.mapLayout = picked.id;
+    }
+
     if (config.restoredState) {
       this.spawnSafeX = config.restoredState.playerX;
       this.spawnSafeY = config.restoredState.playerY;
@@ -465,6 +479,109 @@ export class GameEngine {
 
     this.bindEvents();
     this.emitHud();
+  }
+
+  private isPlayablePoint(x: number, y: number, margin = 0): boolean {
+    if (Math.abs(x) > WORLD_HALF - margin || Math.abs(y) > WORLD_HALF - margin) return false;
+    switch (this.mapLayout) {
+      case 'cross': {
+        // Giant Cross (十字型大道) + Grand Central Plaza
+        const armHalf = 1350 - margin;
+        return Math.abs(x) <= armHalf || Math.abs(y) <= armHalf || Math.hypot(x, y) <= 2300 - margin;
+      }
+      case 'corridor': {
+        // Giant Horizontal Corridor (長條型峽谷) with periodic widened battle halls every 3600px
+        const mod = (((x % 3600) + 5400) % 3600) - 1800;
+        const halfH = Math.abs(mod) < 780 ? 1780 : 1080;
+        return Math.abs(y) <= halfH - margin;
+      }
+      case 'x_shape': {
+        // Giant Diagonal X-Crossroads (X 型交叉古道) + Central Sanctuary
+        const d1 = Math.abs(x - y) * Math.SQRT1_2;
+        const d2 = Math.abs(x + y) * Math.SQRT1_2;
+        const armHalf = 1300 - margin;
+        return d1 <= armHalf || d2 <= armHalf || Math.hypot(x, y) <= 2300 - margin;
+      }
+      case 'grid': {
+        // Repeating Citadel Avenues (井字型堡壘街區) every 4800px
+        const gx = Math.abs((((x + 2400) % 4800) + 4800) % 4800 - 2400);
+        const gy = Math.abs((((y + 2400) % 4800) + 4800) % 4800 - 2400);
+        const armHalf = 1220 - margin;
+        return gx <= armHalf || gy <= armHalf;
+      }
+      case 'ring': {
+        // Concentric Grand Ring Sanctuaries (巨環型聖域) + 4 Cardinal Bridges
+        const r = Math.hypot(x, y);
+        if (r <= 2100 - margin) return true;
+        if (Math.abs(x) <= 880 - margin || Math.abs(y) <= 880 - margin) return true;
+        const ringBand = Math.abs((r % 4400) - 2200);
+        return ringBand <= 960 - margin;
+      }
+    }
+  }
+
+  private pickRandomPlayableSpawn(): { x: number; y: number } {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      let x = 0;
+      let y = 0;
+      if (this.mapLayout === 'cross') {
+        if (Math.random() < 0.5) {
+          x = (Math.random() * 2 - 1) * 24000;
+          y = (Math.random() * 2 - 1) * 900;
+        } else {
+          x = (Math.random() * 2 - 1) * 900;
+          y = (Math.random() * 2 - 1) * 24000;
+        }
+      } else if (this.mapLayout === 'corridor') {
+        x = (Math.random() * 2 - 1) * 26000;
+        y = (Math.random() * 2 - 1) * 700;
+      } else if (this.mapLayout === 'x_shape') {
+        const along = (Math.random() * 2 - 1) * 22000;
+        const perp = (Math.random() * 2 - 1) * 850;
+        const sign = Math.random() < 0.5 ? 1 : -1;
+        x = (along + perp) * Math.SQRT1_2;
+        y = (sign * along - perp) * Math.SQRT1_2;
+      } else if (this.mapLayout === 'ring') {
+        const ringIdx = Math.floor(Math.random() * 5);
+        const r = ringIdx === 0 ? Math.random() * 1400 : ringIdx * 4400 + 2200 + (Math.random() * 2 - 1) * 550;
+        const a = Math.random() * Math.PI * 2;
+        x = Math.cos(a) * r;
+        y = Math.sin(a) * r;
+      } else {
+        const cellX = (Math.floor(Math.random() * 9) - 4) * 4800;
+        const cellY = (Math.floor(Math.random() * 9) - 4) * 4800;
+        if (Math.random() < 0.5) {
+          x = cellX + (Math.random() * 2 - 1) * 850;
+          y = (Math.random() * 2 - 1) * 22000;
+        } else {
+          x = (Math.random() * 2 - 1) * 22000;
+          y = cellY + (Math.random() * 2 - 1) * 850;
+        }
+      }
+      x = Math.round(x);
+      y = Math.round(y);
+      if (this.isPlayablePoint(x, y, 120)) return { x, y };
+    }
+    return { x: 0, y: 0 };
+  }
+
+  private findNearbyPlayablePoint(
+    cx: number,
+    cy: number,
+    minDist: number,
+    maxDist: number,
+    margin = 36
+  ): { x: number; y: number } | null {
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = minDist + Math.random() * (maxDist - minDist);
+      const x = cx + Math.cos(ang) * dist;
+      const y = cy + Math.sin(ang) * dist;
+      if (this.isPlayablePoint(x, y, margin) && !this.pointHitsObstacle(x, y, margin * 0.5)) {
+        return { x, y };
+      }
+    }
+    return null;
   }
 
   // Smooth randomized 4-season biome field across every corner of the 24,000 x 24,000 map
@@ -789,9 +906,10 @@ export class GameEngine {
   }
 
   private initFreshRun() {
-    // Random spawn location anywhere inside [-8000, +8000] on every new run!
-    const spawnX = Math.round((Math.random() * 2 - 1) * 8000);
-    const spawnY = Math.round((Math.random() * 2 - 1) * 8000);
+    // Random playable spawn location inside the 80,000 x 80,000 shaped world!
+    const spawn = this.pickRandomPlayableSpawn();
+    const spawnX = spawn.x;
+    const spawnY = spawn.y;
     this.spawnSafeX = spawnX;
     this.spawnSafeY = spawnY;
     this.playerX = spawnX;
@@ -839,9 +957,10 @@ export class GameEngine {
     this.dinoWaveCount = 0;
     this.fusionAnims = [];
     const startSeason = this.getSeasonAt(spawnX, spawnY);
+    const layoutDef = MAP_LAYOUTS.find((l) => l.id === this.mapLayout) ?? MAP_LAYOUTS[0];
     this.showBanner(
-      `${this.synergy.icon} 羈絆【${this.synergy.name}】啟動！降落於 ${SEASON_PALETTES[startSeason].label}`,
-      4.0
+      `${layoutDef.icon} 地圖【${layoutDef.name}】・${this.synergy.icon}【${this.synergy.name}】・降落 ${SEASON_PALETTES[startSeason].label}`,
+      4.5
     );
   }
 
@@ -889,6 +1008,7 @@ export class GameEngine {
     return {
       version: 1,
       worldSeed: this.worldSeed,
+      mapLayout: this.mapLayout,
       stageId: this.stageId,
       characterId: this.characterId,
       partnerId: this.partnerId,
@@ -1533,11 +1653,10 @@ export class GameEngine {
       this.portalCooldown = Math.max(0, this.portalCooldown - dt);
     } else if (this.isOnEnderPortal(this.playerX, this.playerY)) {
       this.portalCooldown = 12;
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 1400 + Math.random() * 1600;
-      const nx = Math.max(-WORLD_HALF + 300, Math.min(WORLD_HALF - 300, this.playerX + Math.cos(ang) * dist));
-      const ny = Math.max(-WORLD_HALF + 300, Math.min(WORLD_HALF - 300, this.playerY + Math.sin(ang) * dist));
-      const safe = this.resolveObstacleCollision(nx, ny, 24);
+      const dest =
+        this.findNearbyPlayablePoint(this.playerX, this.playerY, 1400, 3200, 80) ??
+        this.pickRandomPlayableSpawn();
+      const safe = this.resolveObstacleCollision(dest.x, dest.y, 24);
       this.playerX = safe.x;
       this.playerY = safe.y;
       this.partnerX = safe.x - 42;
@@ -1869,11 +1988,23 @@ export class GameEngine {
     if (dx !== 0 || dy !== 0) {
       const terrainMult = this.getTerrainSpeedMult(this.playerX, this.playerY);
       const spd = this.getMoveSpeed() * terrainMult;
-      const nextX = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + dx * spd * dt));
-      const nextY = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + dy * spd * dt));
+      const candX = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + dx * spd * dt));
+      const candY = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + dy * spd * dt));
+      let nextX = this.playerX;
+      let nextY = this.playerY;
+      if (this.isPlayablePoint(candX, candY, 24)) {
+        nextX = candX;
+        nextY = candY;
+      } else if (this.isPlayablePoint(candX, this.playerY, 24)) {
+        nextX = candX;
+      } else if (this.isPlayablePoint(this.playerX, candY, 24)) {
+        nextY = candY;
+      }
       const resolved = this.resolveObstacleCollision(nextX, nextY, 16);
-      this.playerX = resolved.x;
-      this.playerY = resolved.y;
+      if (this.isPlayablePoint(resolved.x, resolved.y, 16)) {
+        this.playerX = resolved.x;
+        this.playerY = resolved.y;
+      }
       if (Math.abs(dx) > 0.05) this.playerFacingRight = dx > 0;
       this.playerWalkPhase += dt * 11;
     }
@@ -3048,14 +3179,11 @@ export class GameEngine {
 
     for (let i = 0; i < batchCount; i++) {
       if (this.enemies.length >= maxCap) break;
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 410 + Math.random() * 170;
-      const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * dist));
-      const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * dist));
-      if (this.pointHitsObstacle(sx, sy, 18)) continue;
+      const pt = this.findNearbyPlayablePoint(this.playerX, this.playerY, 410, 580, 26);
+      if (!pt) continue;
       const kind = this.pickEnemyKind(wave);
       const isElite = wave >= 2 && Math.random() < 0.04 * wave;
-      this.spawnSingleEnemy(kind, sx, sy, wave, isElite);
+      this.spawnSingleEnemy(kind, pt.x, pt.y, wave, isElite);
     }
 
     // Relentless spawn cadence scaled up to +50% faster!
@@ -3073,7 +3201,7 @@ export class GameEngine {
       const ang = (Math.PI * 2 * i) / count;
       const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
       const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
-      if (this.pointHitsObstacle(sx, sy, 18)) continue;
+      if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
       this.spawnSingleEnemy(kind, sx, sy, wave, false);
     }
   }
@@ -3087,9 +3215,9 @@ export class GameEngine {
       { kind: 'warden', name: '深淵守望者霸主', hpMult: 65, speed: 118 },
     ];
     const cfg = bossConfigs[Math.min(bossConfigs.length - 1, Math.max(0, wave - 2))];
-    const ang = Math.random() * Math.PI * 2;
-    const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 380));
-    const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 380));
+    const pt = this.findNearbyPlayablePoint(this.playerX, this.playerY, 340, 460, 42);
+    const sx = pt ? pt.x : this.playerX + 320;
+    const sy = pt ? pt.y : this.playerY;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
     const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * minScale);
     this.enemies.push({
@@ -3325,7 +3453,17 @@ export class GameEngine {
           e.x = nx;
           e.y = ny;
         } else {
-          const resolved = this.resolveObstacleCollision(nx, ny, e.radius);
+          let tx = e.x;
+          let ty = e.y;
+          if (this.isPlayablePoint(nx, ny, e.radius)) {
+            tx = nx;
+            ty = ny;
+          } else if (this.isPlayablePoint(nx, e.y, e.radius)) {
+            tx = nx;
+          } else if (this.isPlayablePoint(e.x, ny, e.radius)) {
+            ty = ny;
+          }
+          const resolved = this.resolveObstacleCollision(tx, ty, e.radius);
           e.x = resolved.x;
           e.y = resolved.y;
         }
@@ -4182,11 +4320,14 @@ export class GameEngine {
         const sx = wx - camX;
         const sy = wy - camY;
 
-        const outOfBounds =
-          wx < -WORLD_HALF || wx >= WORLD_HALF || wy < -WORLD_HALF || wy >= WORLD_HALF;
+        const outOfBounds = !this.isPlayablePoint(wx + TILE_SIZE / 2, wy + TILE_SIZE / 2, 0);
         if (outOfBounds) {
-          ctx.fillStyle = (c + r) % 2 === 0 ? '#18181b' : '#27272a';
+          ctx.fillStyle = (c + r) % 2 === 0 ? '#141720' : '#1b1f2c';
           ctx.fillRect(sx, sy, TILE_SIZE, TILE_SIZE);
+          // Subtle raised bedrock block pattern along corridor walls
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+          ctx.fillRect(sx + 2, sy + 2, TILE_SIZE - 4, 4);
+          ctx.fillRect(sx + 2, sy + 2, 4, TILE_SIZE - 4);
           continue;
         }
 
@@ -5306,18 +5447,18 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Compact Semi-Transparent Bottom-Right Mini-Map Radar (Shows Seasons, Bosses, Goblin, Campfires, Portals, Secrets!)
-    const mmSize = 104;
+    // Compact Semi-Transparent Bottom-Right Mini-Map Radar (Shows Map Shape, Seasons, Bosses, Campfires, Portals, Secrets!)
+    const mmSize = 110;
     const mmX = w - mmSize - 12;
     const mmY = h - mmSize - 12;
-    const mmRange = 1450; // world radius shown on radar
+    const mmRange = 2200; // wider world radius shown on radar to visualize Cross / Corridor / X / Grid / Ring!
     const mmScale = (mmSize / 2) / mmRange;
     const mmCx = mmX + mmSize / 2;
     const mmCy = mmY + mmSize / 2;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(12, 16, 24, 0.72)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.fillStyle = 'rgba(6, 9, 15, 0.82)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
     ctx.lineWidth = 2;
     ctx.fillRect(mmX, mmY, mmSize, mmSize);
     ctx.strokeRect(mmX, mmY, mmSize, mmSize);
@@ -5327,24 +5468,38 @@ export class GameEngine {
     ctx.rect(mmX + 2, mmY + 2, mmSize - 4, mmSize - 4);
     ctx.clip();
 
-    // Subtle 4x4 season color grid on minimap
-    const cell = (mmSize - 4) / 4;
-    for (let gy = 0; gy < 4; gy++) {
-      for (let gx = 0; gx < 4; gx++) {
-        const sampleX = this.playerX + ((gx - 1.5) / 2) * mmRange;
-        const sampleY = this.playerY + ((gy - 1.5) / 2) * mmRange;
-        const s = this.getSeasonAt(sampleX, sampleY);
-        ctx.fillStyle =
-          s === 'spring'
-            ? 'rgba(244, 114, 182, 0.16)'
-            : s === 'summer'
-            ? 'rgba(74, 222, 128, 0.16)'
-            : s === 'autumn'
-            ? 'rgba(251, 146, 60, 0.18)'
-            : 'rgba(125, 211, 252, 0.2)';
-        ctx.fillRect(mmX + 2 + gx * cell, mmY + 2 + gy * cell, cell, cell);
+    // 12x12 shape-accurate playable corridor & season grid on minimap
+    const mmGrid = 12;
+    const cell = (mmSize - 4) / mmGrid;
+    for (let gy = 0; gy < mmGrid; gy++) {
+      for (let gx = 0; gx < mmGrid; gx++) {
+        const sampleX = this.playerX + (((gx + 0.5) / mmGrid) * 2 - 1) * mmRange;
+        const sampleY = this.playerY + (((gy + 0.5) / mmGrid) * 2 - 1) * mmRange;
+        if (!this.isPlayablePoint(sampleX, sampleY, 0)) {
+          ctx.fillStyle = 'rgba(2, 4, 8, 0.72)';
+        } else {
+          const s = this.getSeasonAt(sampleX, sampleY);
+          ctx.fillStyle =
+            s === 'spring'
+              ? 'rgba(244, 114, 182, 0.34)'
+              : s === 'summer'
+              ? 'rgba(74, 222, 128, 0.32)'
+              : s === 'autumn'
+              ? 'rgba(251, 146, 60, 0.34)'
+              : 'rgba(125, 211, 252, 0.36)';
+        }
+        ctx.fillRect(mmX + 2 + gx * cell, mmY + 2 + gy * cell, cell + 0.5, cell + 0.5);
       }
     }
+
+    // Tiny map layout tag at top-left of minimap
+    const mmLayoutDef = MAP_LAYOUTS.find((l) => l.id === this.mapLayout) ?? MAP_LAYOUTS[0];
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(mmX + 3, mmY + 3, 52, 14);
+    ctx.font = '800 9px "Noto Sans TC", sans-serif';
+    ctx.fillStyle = '#fde047';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${mmLayoutDef.icon}${mmLayoutDef.shortName}`, mmX + 5, mmY + 13);
 
     // Plot nearby Campfires, Portals, Hidden Secrets & TNT Barrels from nearby chunks
     const pCx = Math.floor(this.playerX / CHUNK_SIZE);

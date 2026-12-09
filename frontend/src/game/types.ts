@@ -267,9 +267,13 @@ export interface HudSnapshot {
   speedPct: number;
 }
 
+export type MapLayoutId = 'cross' | 'corridor' | 'x_shape' | 'grid' | 'ring';
+export type MapLayoutChoice = 'random' | MapLayoutId;
+
 export interface SerializableMidRunState {
   version: number;
   worldSeed?: number;
+  mapLayout?: MapLayoutId;
   stageId: number;
   characterId: CharacterId;
   partnerId: CharacterId;

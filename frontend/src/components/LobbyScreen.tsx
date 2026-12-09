@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { soundEngine } from '../game/audio';
-import { CHARACTER_LIST, CHARACTERS, getPairSynergy, STAGES } from '../game/data';
-import { CharacterId, PlayerProfile } from '../game/types';
+import { CHARACTER_LIST, CHARACTERS, getPairSynergy, MAP_LAYOUTS, STAGES } from '../game/data';
+import { CharacterId, MapLayoutChoice, PlayerProfile } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 import { UpgradeShop } from './UpgradeShop';
 import { WeaponCodex } from './WeaponCodex';
@@ -9,7 +9,7 @@ import { WeaponCodex } from './WeaponCodex';
 interface Props {
   profile: PlayerProfile;
   onProfileUpdate: (p: PlayerProfile) => void;
-  onStartGame: (stageId: number, charId: CharacterId, partnerId: CharacterId) => void;
+  onStartGame: (stageId: number, charId: CharacterId, partnerId: CharacterId, mapLayout: MapLayoutChoice) => void;
   onResumeMidRun: () => void;
   onLogout: () => void;
 }
@@ -33,6 +33,7 @@ export const LobbyScreen: React.FC<Props> = ({
   const [selectedChar, setSelectedChar] = useState<CharacterId>('lin_salmon');
   const [selectedPartner, setSelectedPartner] = useState<CharacterId>('lin_enyu');
   const [selectedStage, setSelectedStage] = useState<number>(1);
+  const [selectedLayout, setSelectedLayout] = useState<MapLayoutChoice>('random');
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
 
@@ -379,12 +380,57 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* Step 4: Select Map Layout Shape (10x Expanded 80,000x80,000 World!) */}
+            <div>
+              <h3 style={{ margin: '0 0 10px', color: '#c084fc', fontSize: 16 }}>
+                4. 選擇地圖地形形狀（再擴大 10 倍・80,000 × 80,000 超巨型戰場！）
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
+                <div
+                  className="mc-panel"
+                  onClick={() => setSelectedLayout('random')}
+                  style={{
+                    padding: '10px 12px',
+                    cursor: 'pointer',
+                    borderColor: selectedLayout === 'random' ? '#facc15' : '#0c0e14',
+                    background: selectedLayout === 'random' ? '#312b4a' : '#232836',
+                  }}
+                >
+                  <div style={{ fontWeight: 900, fontSize: 14, color: '#fde047' }}>🎲 隨機地形</div>
+                  <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>
+                    每次開局隨機抽取十字、長條、X型、井字或巨環！
+                  </div>
+                </div>
+                {MAP_LAYOUTS.map((ml) => {
+                  const active = selectedLayout === ml.id;
+                  return (
+                    <div
+                      key={ml.id}
+                      className="mc-panel"
+                      onClick={() => setSelectedLayout(ml.id)}
+                      style={{
+                        padding: '10px 12px',
+                        cursor: 'pointer',
+                        borderColor: active ? '#c084fc' : '#0c0e14',
+                        background: active ? '#2f2747' : '#232836',
+                      }}
+                    >
+                      <div style={{ fontWeight: 900, fontSize: 14, color: active ? '#e9d5ff' : '#f8fafc' }}>
+                        {ml.icon} {ml.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>{ml.description}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Launch Button */}
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
               <button
                 className="mc-btn mc-btn-green"
                 style={{ fontSize: 20, padding: '14px 48px', letterSpacing: 2 }}
-                onClick={() => onStartGame(selectedStage, selectedChar, selectedPartner)}
+                onClick={() => onStartGame(selectedStage, selectedChar, selectedPartner, selectedLayout)}
               >
                 ▶ 開始雙人成行！（{CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
               </button>

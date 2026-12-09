@@ -3,7 +3,7 @@ import { fetchProfile, getStoredToken, loadMidRun, setStoredToken } from './api'
 import { AuthScreen } from './components/AuthScreen';
 import { GameView } from './components/GameView';
 import { LobbyScreen } from './components/LobbyScreen';
-import { CharacterId, PlayerProfile, SerializableMidRunState } from './game/types';
+import { CharacterId, MapLayoutChoice, PlayerProfile, SerializableMidRunState } from './game/types';
 
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -14,6 +14,7 @@ export const App: React.FC = () => {
     stageId: number;
     characterId: CharacterId;
     partnerId: CharacterId;
+    mapLayout?: MapLayoutChoice;
     restoredState?: SerializableMidRunState | null;
   } | null>(null);
 
@@ -29,8 +30,13 @@ export const App: React.FC = () => {
       .finally(() => setBooting(false));
   }, []);
 
-  const handleStartGame = (stageId: number, characterId: CharacterId, partnerId: CharacterId) => {
-    setRunConfig({ stageId, characterId, partnerId, restoredState: null });
+  const handleStartGame = (
+    stageId: number,
+    characterId: CharacterId,
+    partnerId: CharacterId,
+    mapLayout: MapLayoutChoice
+  ) => {
+    setRunConfig({ stageId, characterId, partnerId, mapLayout, restoredState: null });
     setInGame(true);
   };
 
@@ -41,6 +47,7 @@ export const App: React.FC = () => {
         stageId: saved.state.stageId,
         characterId: saved.state.characterId,
         partnerId: saved.state.partnerId,
+        mapLayout: saved.state.mapLayout ?? 'random',
         restoredState: saved.state,
       });
       setInGame(true);
@@ -99,6 +106,7 @@ export const App: React.FC = () => {
         stageId={runConfig.stageId}
         characterId={runConfig.characterId}
         partnerId={runConfig.partnerId}
+        mapLayout={runConfig.mapLayout}
         restoredState={runConfig.restoredState}
         onExitToLobby={handleExitToLobby}
       />

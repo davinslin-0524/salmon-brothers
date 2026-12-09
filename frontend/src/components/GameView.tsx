@@ -16,6 +16,7 @@ import { GameEngine } from '../game/engine';
 import {
   CharacterId,
   HudSnapshot,
+  MapLayoutChoice,
   PlayerProfile,
   SerializableMidRunState,
 } from '../game/types';
@@ -27,6 +28,7 @@ interface Props {
   stageId: number;
   characterId: CharacterId;
   partnerId: CharacterId;
+  mapLayout?: MapLayoutChoice;
   restoredState?: SerializableMidRunState | null;
   onExitToLobby: (updatedProfile?: PlayerProfile) => void;
 }
@@ -42,6 +44,7 @@ export const GameView: React.FC<Props> = ({
   stageId,
   characterId,
   partnerId,
+  mapLayout,
   restoredState,
   onExitToLobby,
 }) => {
@@ -95,6 +98,7 @@ export const GameView: React.FC<Props> = ({
       stageId: actualStageId,
       characterId: actualCharId,
       partnerId: actualPartnerId,
+      mapLayout,
       upgrades: profile.upgrades,
       restoredState,
       onHudUpdate: (snapshot) => setHud(snapshot),

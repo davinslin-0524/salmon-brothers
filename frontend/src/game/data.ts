@@ -898,6 +898,50 @@ export const STAGES: StageDef[] = [
   },
 ];
 
+export const MAP_LAYOUTS: {
+  id: import('./types').MapLayoutId;
+  name: string;
+  shortName: string;
+  icon: string;
+  description: string;
+}[] = [
+  {
+    id: 'cross',
+    name: '十字型大道',
+    shortName: '十字型',
+    icon: '➕',
+    description: '南北與東西超長寬闊大道交會於中央廣場，四方突圍最刺激！',
+  },
+  {
+    id: 'corridor',
+    name: '超長條峽谷',
+    shortName: '長條型',
+    icon: '➖',
+    description: '經典吸血鬼圖書館風格！超長橫向大長廊＋週期性大型戰鬥廳！',
+  },
+  {
+    id: 'x_shape',
+    name: 'X 型交叉古道',
+    shortName: 'X 型',
+    icon: '✖️',
+    description: '兩條巨型斜向對角古道交錯，對角線拉怪風箏手感一流！',
+  },
+  {
+    id: 'grid',
+    name: '井字型堡壘街區',
+    shortName: '井字型',
+    icon: '#️⃣',
+    description: '無限延伸的棋盤式城堡大道與轉角掩體，繞圈甩怪超爽快！',
+  },
+  {
+    id: 'ring',
+    name: '巨環型聖域',
+    shortName: '巨環型',
+    icon: '⭕',
+    description: '多層同心巨型環狀跑道＋四方跨海大橋，無盡繞圈跑酷戰場！',
+  },
+];
+
 export interface UpgradeDef {
   key: UpgradeKey;
   name: string;
