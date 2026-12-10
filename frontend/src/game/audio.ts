@@ -252,6 +252,45 @@ class SoundEngine {
     this.playTone(145, 0.18, 'square', 0.1, 55, 0.07);
   }
 
+  playManaWave(isSuper = false) {
+    if (!this.canPlaySfx('manawave', 110)) return;
+    this.playTone(isSuper ? 330 : 392, 0.14, 'triangle', 0.085, isSuper ? 660 : 587);
+    this.playTone(isSuper ? 494 : 523, 0.18, 'sine', 0.07, isSuper ? 880 : 784, 0.04);
+    this.playNoise(0.08, 0.04);
+  }
+
+  playPistolShot(high = false) {
+    if (!this.canPlaySfx('pistol', 45)) return;
+    this.playNoise(0.04, 0.075);
+    this.playTone(high ? 640 : 480, 0.065, 'square', 0.07, high ? 190 : 140);
+  }
+
+  playPhieraggiBeam() {
+    if (!this.canPlaySfx('phieraggi', 110)) return;
+    this.playTone(220, 0.2, 'sawtooth', 0.085, 720);
+    this.playTone(440, 0.18, 'triangle', 0.075, 1180, 0.03);
+    this.playNoise(0.1, 0.05);
+  }
+
+  playDoveWing() {
+    if (!this.canPlaySfx('dove', 70)) return;
+    this.playTone(680, 0.07, 'sine', 0.055, 1020);
+    this.playTone(540, 0.08, 'triangle', 0.05, 860, 0.03);
+  }
+
+  playHolySplash() {
+    if (!this.canPlaySfx('holywater', 85)) return;
+    this.playNoise(0.07, 0.055);
+    this.playTone(880, 0.08, 'sine', 0.06, 460);
+    this.playTone(1180, 0.1, 'triangle', 0.055, 1480, 0.035);
+  }
+
+  playRunetracer() {
+    if (!this.canPlaySfx('runetracer', 65)) return;
+    this.playTone(520, 0.08, 'sawtooth', 0.065, 1180);
+    this.playTone(980, 0.09, 'triangle', 0.055, 1520, 0.025);
+  }
+
   playPickup() {
     if (!this.canPlaySfx('pickup', 35)) return;
     this.playTone(720, 0.055, 'square', 0.045, 1020);

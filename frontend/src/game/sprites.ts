@@ -3833,7 +3833,7 @@ export function drawObstacleSprite(
   ctx.restore();
 }
 
-// Detailed realistic weapon icon renderer (distinct silhouettes, metallic sheen, hilts, gems, blades!)
+// Hand-drawn Fantasy RPG Armory weapon icon renderer (ink outlines, 2-tone beveled steel, ornate gold wings & gem inlays!)
 export function drawWeaponIcon(
   ctx: CanvasRenderingContext2D,
   weaponId: WeaponId,
@@ -3844,359 +3844,825 @@ export function drawWeaponIcon(
   const def = WEAPONS[weaponId];
   if (!def) return;
   const r = size * 0.46;
+  const ink = '#2c1c12';
+  const steelHi = '#f1f5f9';
+  const steelMid = '#b8c6d8';
+  const steelLo = '#7a8ba3';
+  const goldHi = '#fef08a';
+  const goldMid = '#e5a93c';
+  const goldLo = '#9a6318';
+  const wood = '#8c5830';
+  const leather = '#5b3419';
+  const lw = Math.max(1.3, size * 0.052);
+
+  const drawGem = (gx: number, gy: number, gr: number, col = def.color, hi = def.accentColor) => {
+    ctx.fillStyle = col;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1, lw * 0.72);
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = hi;
+    ctx.beginPath();
+    ctx.arc(gx - gr * 0.28, gy - gr * 0.28, gr * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+  };
 
   ctx.save();
   ctx.translate(x, y);
 
+  // Subtle warm parchment/aura halo behind super weapons (no harsh flash)
   if (def.isSuper) {
-    const grad = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 1.1);
-    grad.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
-    grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    const grad = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r * 1.15);
+    grad.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+    grad.addColorStop(0.6, 'rgba(229, 169, 60, 0.22)');
+    grad.addColorStop(1, 'rgba(229, 169, 60, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.05, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 1.1, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = lw;
 
   switch (def.iconShape) {
     case 'sword': {
+      // 「劍」 Winged Golden Crossguard RPG Sword with beveled steel blade & ruby/elemental gem
       ctx.rotate(-Math.PI / 4);
-      // Tapered steel/diamond blade with fuller highlight
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = Math.max(1.2, size * 0.05);
+      // Two-tone beveled blade (left light steel, right shaded steel)
+      ctx.fillStyle = steelHi;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 1.05);
-      ctx.lineTo(r * 0.24, -r * 0.55);
-      ctx.lineTo(r * 0.2, r * 0.35);
-      ctx.lineTo(-r * 0.2, r * 0.35);
-      ctx.lineTo(-r * 0.24, -r * 0.55);
+      ctx.moveTo(0, -r * 1.06);
+      ctx.lineTo(-r * 0.22, -r * 0.62);
+      ctx.lineTo(-r * 0.19, r * 0.28);
+      ctx.lineTo(0, r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = steelMid;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.06);
+      ctx.lineTo(r * 0.22, -r * 0.62);
+      ctx.lineTo(r * 0.19, r * 0.28);
+      ctx.lineTo(0, r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      // Outline blade + elemental fuller ridge
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.06);
+      ctx.lineTo(r * 0.22, -r * 0.62);
+      ctx.lineTo(r * 0.19, r * 0.28);
+      ctx.lineTo(-r * 0.19, r * 0.28);
+      ctx.lineTo(-r * 0.22, -r * 0.62);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(1.2, lw * 0.8);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.78);
+      ctx.lineTo(0, r * 0.18);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+
+      // Golden Winged Crossguard
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.56, r * 0.18);
+      ctx.quadraticCurveTo(-r * 0.32, r * 0.24, 0, r * 0.22);
+      ctx.quadraticCurveTo(r * 0.32, r * 0.24, r * 0.56, r * 0.18);
+      ctx.lineTo(r * 0.44, r * 0.42);
+      ctx.lineTo(-r * 0.44, r * 0.42);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Center metallic glint
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = Math.max(1, size * 0.06);
+
+      // Leather-wrapped grip
+      ctx.fillStyle = leather;
+      ctx.fillRect(-r * 0.11, r * 0.42, r * 0.22, r * 0.42);
+      ctx.strokeRect(-r * 0.11, r * 0.42, r * 0.22, r * 0.42);
+      // Golden pommel + guard gem
+      ctx.fillStyle = goldHi;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.85);
-      ctx.lineTo(0, r * 0.25);
+      ctx.arc(0, r * 0.9, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
-      // Golden crossguard
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(-r * 0.46, r * 0.3, r * 0.92, r * 0.18);
-      // Leather grip & pommel
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(-r * 0.11, r * 0.48, r * 0.22, r * 0.42);
-      ctx.fillStyle = '#facc15';
+      drawGem(0, r * 0.31, r * 0.14);
+      break;
+    }
+
+    case 'axe': {
+      // 「鉞」 Ornate Double-Bladed Gold-Filigree Battleaxe on leather-wrapped wooden haft
+      ctx.rotate(-Math.PI / 5);
+      // Wooden haft + leather grip bands
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.11, -r * 0.92, r * 0.22, r * 1.88, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = leather;
+      ctx.fillRect(-r * 0.11, r * 0.32, r * 0.22, r * 0.46);
+      ctx.strokeRect(-r * 0.11, r * 0.32, r * 0.22, r * 0.46);
+      // Top spear finial & bottom gold pommel
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.08);
+      ctx.lineTo(r * 0.15, -r * 0.78);
+      ctx.lineTo(-r * 0.15, -r * 0.78);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, r * 0.92, r * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Twin ornate engraved crescent blades
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = steelMid;
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.11, -r * 0.56);
+        ctx.quadraticCurveTo(side * r * 0.72, -r * 0.9, side * r * 0.92, -r * 0.48);
+        ctx.quadraticCurveTo(side * r * 0.98, -r * 0.2, side * r * 0.84, r * 0.08);
+        ctx.quadraticCurveTo(side * r * 0.54, -r * 0.12, side * r * 0.11, -r * 0.14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Bright razor bevel + gold filigree trim
+        ctx.strokeStyle = steelHi;
+        ctx.lineWidth = Math.max(1.2, lw * 0.85);
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.82, -r * 0.62);
+        ctx.quadraticCurveTo(side * r * 0.92, -r * 0.26, side * r * 0.78, 0);
+        ctx.stroke();
+        ctx.strokeStyle = goldMid;
+        ctx.lineWidth = Math.max(1, lw * 0.75);
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.22, -r * 0.44);
+        ctx.quadraticCurveTo(side * r * 0.56, -r * 0.52, side * r * 0.54, -r * 0.22);
+        ctx.stroke();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = lw;
+      }
+      drawGem(0, -r * 0.35, r * 0.15);
+      break;
+    }
+
+    case 'dagger': {
+      // 「匕首」 Jeweled Curved RPG Dagger with ornate gold S-guard & leather grip
+      ctx.rotate(-Math.PI / 4);
+      // Curved leaf steel blade
+      ctx.fillStyle = steelHi;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.0);
+      ctx.quadraticCurveTo(r * 0.36, -r * 0.42, r * 0.22, r * 0.22);
+      ctx.lineTo(-r * 0.2, r * 0.22);
+      ctx.quadraticCurveTo(-r * 0.32, -r * 0.35, 0, -r * 1.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Shaded right half + elemental glint
+      ctx.fillStyle = steelMid;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.92);
+      ctx.quadraticCurveTo(r * 0.3, -r * 0.42, r * 0.18, r * 0.18);
+      ctx.lineTo(0, r * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(1, lw * 0.75);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.72);
+      ctx.lineTo(0, r * 0.12);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+
+      // Golden S-guard
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.44, r * 0.18, r * 0.88, r * 0.18, r * 0.09);
+      ctx.fill();
+      ctx.stroke();
+      // Wood/leather grip + jeweled pommel
+      ctx.fillStyle = wood;
+      ctx.fillRect(-r * 0.12, r * 0.36, r * 0.24, r * 0.42);
+      ctx.strokeRect(-r * 0.12, r * 0.36, r * 0.24, r * 0.42);
+      drawGem(0, r * 0.84, r * 0.17);
+      break;
+    }
+
+    case 'whip': {
+      // 「鞭」 Coiled Braided Leather Bullwhip with golden studs & handle rings
+      // Coiled leather loops
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(4.8, size * 0.18);
+      ctx.beginPath();
+      ctx.arc(r * 0.15, -r * 0.08, r * 0.56, -Math.PI * 0.9, Math.PI * 0.72);
+      ctx.stroke();
+      ctx.strokeStyle = wood;
+      ctx.lineWidth = Math.max(3, size * 0.11);
+      ctx.stroke();
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(4.2, size * 0.15);
+      ctx.beginPath();
+      ctx.arc(r * 0.18, -r * 0.06, r * 0.32, -Math.PI * 0.6, Math.PI * 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = '#a1622e';
+      ctx.lineWidth = Math.max(2.4, size * 0.09);
+      ctx.stroke();
+
+      // Braided leather handle + golden end rings
+      ctx.save();
+      ctx.rotate(-Math.PI * 0.22);
+      ctx.fillStyle = leather;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.72, r * 0.15, r * 0.24, r * 0.72, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(-r * 0.74, r * 0.16, r * 0.28, r * 0.13);
+      ctx.strokeRect(-r * 0.74, r * 0.16, r * 0.28, r * 0.13);
+      ctx.fillRect(-r * 0.74, r * 0.74, r * 0.28, r * 0.13);
+      ctx.strokeRect(-r * 0.74, r * 0.74, r * 0.28, r * 0.13);
+      ctx.restore();
+
+      // Elemental thorn/glow studs along lash
+      drawGem(r * 0.64, -r * 0.22, r * 0.14);
+      drawGem(-r * 0.22, -r * 0.52, r * 0.12);
+      break;
+    }
+
+    case 'hammer':
+    case 'anvil': {
+      // 「槌」 Massive Golden Lion-Crest Warhammer with riveted plates & leather wooden haft
+      ctx.rotate(-Math.PI / 5);
+      // Wooden handle + leather grip
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.12, -r * 0.6, r * 0.24, r * 1.54, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = leather;
+      ctx.fillRect(-r * 0.12, r * 0.28, r * 0.24, r * 0.48);
+      ctx.strokeRect(-r * 0.12, r * 0.28, r * 0.24, r * 0.48);
+      // Gold pommel
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.92, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy ornate Golden Warhammer Head
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.74, -r * 0.76, r * 1.48, r * 0.74, r * 0.14);
+      ctx.fill();
+      ctx.stroke();
+      // Top bevel highlight
+      ctx.fillStyle = goldHi;
+      ctx.fillRect(-r * 0.66, -r * 0.7, r * 1.32, r * 0.16);
+      // Side riveted steel striking plates
+      ctx.fillStyle = steelMid;
+      ctx.fillRect(-r * 0.84, -r * 0.7, r * 0.18, r * 0.62);
+      ctx.strokeRect(-r * 0.84, -r * 0.7, r * 0.18, r * 0.62);
+      ctx.fillRect(r * 0.66, -r * 0.7, r * 0.18, r * 0.62);
+      ctx.strokeRect(r * 0.66, -r * 0.7, r * 0.18, r * 0.62);
+      // Center crest medallion + elemental gem
+      drawGem(0, -r * 0.39, r * 0.22);
+      break;
+    }
+
+    case 'spear':
+    case 'turret': {
+      // 「槍 / 標槍」 Winged Steel RPG Lance with flowing pennant ribbon & gold ferrule
+      ctx.rotate(-Math.PI / 4);
+      // Blue/wooden polearm shaft
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.08, -r * 0.32, r * 0.16, r * 1.28, r * 0.06);
+      ctx.fill();
+      ctx.stroke();
+      // Flowing ribbon banner tied below spearhead
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.06, -r * 0.16);
+      ctx.quadraticCurveTo(-r * 0.52, r * 0.04, -r * 0.42, r * 0.46);
+      ctx.lineTo(-r * 0.18, r * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden wings at spear collar
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.46, -r * 0.34);
+      ctx.quadraticCurveTo(-r * 0.2, -r * 0.15, 0, -r * 0.22);
+      ctx.quadraticCurveTo(r * 0.2, -r * 0.15, r * 0.46, -r * 0.34);
+      ctx.lineTo(r * 0.28, -r * 0.1);
+      ctx.lineTo(-r * 0.28, -r * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Leaf-shaped 2-tone steel spearhead
+      ctx.fillStyle = steelHi;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.06);
+      ctx.lineTo(r * 0.24, -r * 0.5);
+      ctx.lineTo(0, -r * 0.24);
+      ctx.lineTo(-r * 0.24, -r * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = steelMid;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.02);
+      ctx.lineTo(r * 0.2, -r * 0.5);
+      ctx.lineTo(0, -r * 0.26);
+      ctx.closePath();
+      ctx.fill();
+      drawGem(0, -r * 0.24, r * 0.12);
+      break;
+    }
+
+    case 'trident': {
+      // 「叉」 Ornate Golden Coiled-Serpent Trident with 3 beveled prongs
+      ctx.rotate(-Math.PI / 4);
+      // Ornate shaft
+      ctx.fillStyle = '#0e7490';
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.09, -r * 0.25, r * 0.18, r * 1.2, r * 0.06);
+      ctx.fill();
+      ctx.stroke();
+      // Golden coiled trim on shaft
+      ctx.strokeStyle = goldMid;
+      ctx.lineWidth = Math.max(1.5, lw);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.12, r * 0.05);
+      ctx.lineTo(r * 0.12, r * 0.25);
+      ctx.moveTo(-r * 0.12, r * 0.38);
+      ctx.lineTo(r * 0.12, r * 0.58);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+
+      // Golden curved trident cradle + 3 prongs
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.52, -r * 0.78);
+      ctx.quadraticCurveTo(-r * 0.56, -r * 0.18, 0, -r * 0.18);
+      ctx.quadraticCurveTo(r * 0.56, -r * 0.18, r * 0.52, -r * 0.78);
+      ctx.lineTo(r * 0.34, -r * 0.64);
+      ctx.quadraticCurveTo(r * 0.34, -r * 0.32, 0, -r * 0.32);
+      ctx.quadraticCurveTo(-r * 0.34, -r * 0.32, -r * 0.34, -r * 0.64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Center tall golden-steel spear prong
+      ctx.fillStyle = goldHi;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.06);
+      ctx.lineTo(r * 0.18, -r * 0.56);
+      ctx.lineTo(r * 0.09, -r * 0.24);
+      ctx.lineTo(-r * 0.09, -r * 0.24);
+      ctx.lineTo(-r * 0.18, -r * 0.56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drawGem(0, -r * 0.26, r * 0.14);
+      break;
+    }
+
+    case 'flail':
+    case 'creeper': {
+      // 「鏈」 Spiked Steel Morning-Star Flail on golden chain with banded grip
+      ctx.rotate(-Math.PI / 10);
+      // Iron-banded wooden grip (left)
+      ctx.save();
+      ctx.translate(-r * 0.42, r * 0.28);
+      ctx.rotate(-0.42);
+      ctx.fillStyle = leather;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.14, -r * 0.45, r * 0.28, r * 0.92, r * 0.09);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(-r * 0.16, -r * 0.44, r * 0.32, r * 0.16);
+      ctx.strokeRect(-r * 0.16, -r * 0.44, r * 0.32, r * 0.16);
+      ctx.restore();
+
+      // Golden chain arch linking handle to spiked ball
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(3.6, size * 0.13);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.56, -r * 0.16);
+      ctx.quadraticCurveTo(-r * 0.12, -r * 0.95, r * 0.36, -r * 0.28);
+      ctx.stroke();
+      ctx.strokeStyle = goldMid;
+      ctx.lineWidth = Math.max(1.8, size * 0.065);
+      ctx.setLineDash([r * 0.2, r * 0.12]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+
+      // Spiked steel morning-star ball (right)
+      const bx = r * 0.34;
+      const by = r * 0.12;
+      const br = r * 0.44;
+      ctx.fillStyle = steelHi;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        ctx.beginPath();
+        ctx.moveTo(bx + Math.cos(a) * (br + r * 0.26), by + Math.sin(a) * (br + r * 0.26));
+        ctx.lineTo(bx + Math.cos(a - 0.32) * br * 0.85, by + Math.sin(a - 0.32) * br * 0.85);
+        ctx.lineTo(bx + Math.cos(a + 0.32) * br * 0.85, by + Math.sin(a + 0.32) * br * 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = steelLo;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawGem(bx, by, r * 0.2);
+      break;
+    }
+
+    case 'hook':
+    case 'scythe': {
+      // 「鉤 / 戟」 Chained Crescent War-Hook / Crimson Halberd with golden collar
+      ctx.rotate(-Math.PI / 8);
+      // Wooden handle with golden bands
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.56, r * 0.04, r * 0.22, r * 0.82, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(-r * 0.59, r * 0.04, r * 0.28, r * 0.15);
+      ctx.strokeRect(-r * 0.59, r * 0.04, r * 0.28, r * 0.15);
+
+      // Sweeping crescent steel hook blade
+      ctx.fillStyle = steelHi;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.44, r * 0.05);
+      ctx.quadraticCurveTo(-r * 0.42, -r * 0.92, r * 0.52, -r * 0.72);
+      ctx.quadraticCurveTo(r * 0.88, -r * 0.52, r * 0.62, r * 0.12);
+      ctx.quadraticCurveTo(r * 0.46, -r * 0.45, -r * 0.12, -r * 0.32);
+      ctx.quadraticCurveTo(-r * 0.24, -r * 0.16, -r * 0.24, r * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Elemental inner edge sheen + dangling chain ring
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(1.3, lw * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.14, -r * 0.56);
+      ctx.quadraticCurveTo(r * 0.45, -r * 0.64, r * 0.58, -r * 0.15);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+      drawGem(-r * 0.45, r * 0.12, r * 0.13);
+      break;
+    }
+
+    case 'knuckle':
+    case 'slime': {
+      // 「指虎」 Ornate Golden Winged Knuckles with spiked jewel crest
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.86, -r * 0.48, r * 1.72, r * 0.96, r * 0.36);
+      ctx.fill();
+      ctx.stroke();
+      // Top gold studs/spikes
+      for (const sx of [-r * 0.52, -r * 0.18, r * 0.18, r * 0.52]) {
+        ctx.fillStyle = goldHi;
+        ctx.beginPath();
+        ctx.moveTo(sx, -r * 0.74);
+        ctx.lineTo(sx + r * 0.14, -r * 0.44);
+        ctx.lineTo(sx - r * 0.14, -r * 0.44);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // 4 finger rings (dark cutouts)
+      ctx.fillStyle = '#1e293b';
+      for (const fx of [-r * 0.52, -r * 0.18, r * 0.18, r * 0.52]) {
+        ctx.beginPath();
+        ctx.arc(fx, -r * 0.08, r * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Palm bar + central elemental crest gem
+      ctx.fillStyle = goldLo;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.62, r * 0.18, r * 1.24, r * 0.34, r * 0.14);
+      ctx.fill();
+      ctx.stroke();
+      drawGem(0, r * 0.35, r * 0.18);
+      break;
+    }
+
+    case 'bow': {
+      // 「弓」 Golden-Winged Recurve RPG Bow with wooden limbs, taut string & fletched arrow
+      // Curved carved wooden limbs
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(5, size * 0.18);
+      ctx.beginPath();
+      ctx.arc(-r * 0.24, 0, r * 0.8, -Math.PI * 0.44, Math.PI * 0.44);
+      ctx.stroke();
+      ctx.strokeStyle = wood;
+      ctx.lineWidth = Math.max(3, size * 0.11);
+      ctx.stroke();
+      // Golden wing overlays at center riser
+      ctx.fillStyle = goldMid;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.56, -r * 0.34);
+      ctx.lineTo(r * 0.82, -r * 0.14);
+      ctx.lineTo(r * 0.56, r * 0.34);
+      ctx.lineTo(r * 0.36, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Taut string
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = Math.max(1.2, lw * 0.75);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.08, -r * 0.78);
+      ctx.lineTo(-r * 0.46, 0);
+      ctx.lineTo(-r * 0.08, r * 0.78);
+      ctx.stroke();
+
+      // Nocked steel-tipped arrow with elemental feathers
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2.6, lw * 1.3);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.52, 0);
+      ctx.lineTo(r * 0.86, 0);
+      ctx.stroke();
+      ctx.strokeStyle = goldHi;
+      ctx.lineWidth = Math.max(1.3, lw * 0.65);
+      ctx.stroke();
+
+      // Arrowhead & fletching
+      ctx.fillStyle = steelHi;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.02, 0);
+      ctx.lineTo(r * 0.64, -r * 0.22);
+      ctx.lineTo(r * 0.64, r * 0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drawGem(r * 0.54, 0, r * 0.14);
+      break;
+    }
+
+    case 'crossbow':
+    case 'laser': {
+      // 「弩」 Heavy Fantasy Wooden Crossbow with steel prod, brass trim & glowing rune bolt
+      ctx.rotate(-Math.PI / 8);
+      // Curved steel bow prod across front
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(4.6, size * 0.16);
+      ctx.beginPath();
+      ctx.arc(r * 0.42, 0, r * 0.68, Math.PI * 0.6, Math.PI * 1.4);
+      ctx.stroke();
+      ctx.strokeStyle = steelHi;
+      ctx.lineWidth = Math.max(2.4, size * 0.085);
+      ctx.stroke();
+
+      // Carved wooden stock body
+      ctx.fillStyle = wood;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.86, -r * 0.12);
+      ctx.lineTo(r * 0.68, -r * 0.18);
+      ctx.lineTo(r * 0.68, r * 0.18);
+      ctx.lineTo(-r * 0.24, r * 0.22);
+      ctx.lineTo(-r * 0.72, r * 0.58);
+      ctx.lineTo(-r * 0.9, r * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass stirrup & trigger guard + loaded glowing bolt
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(r * 0.22, -r * 0.22, r * 0.22, r * 0.44);
+      ctx.strokeRect(r * 0.22, -r * 0.22, r * 0.22, r * 0.44);
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.02, 0);
+      ctx.lineTo(r * 0.62, -r * 0.18);
+      ctx.lineTo(r * 0.62, r * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drawGem(-r * 0.15, 0, r * 0.15);
+      break;
+    }
+
+    case 'shuriken':
+    case 'boomerang': {
+      // 「暗器」 Gleaming 4-Point Beveled Steel Shuriken Cross with gold inlays & center gem
+      ctx.rotate(Math.PI / 8);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        // Light bevel half
+        ctx.fillStyle = steelHi;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 0.98, 0);
+        ctx.lineTo(r * 0.28, -r * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        // Shaded bevel half
+        ctx.fillStyle = steelMid;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 0.98, 0);
+        ctx.lineTo(r * 0.28, r * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        // Crisp ink outline
+        ctx.beginPath();
+        ctx.moveTo(r * 0.28, -r * 0.28);
+        ctx.lineTo(r * 0.98, 0);
+        ctx.lineTo(r * 0.28, r * 0.28);
+        ctx.stroke();
+      }
+      // Golden central ring + elemental jewel
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawGem(0, 0, r * 0.18);
+      break;
+    }
+
+    case 'staff': {
+      // 「棍 / 法杖」 Gold-Capped Wooden RPG Staff crowned with golden wings & arcane orb
+      ctx.rotate(-Math.PI / 5);
+      // Warm carved staff shaft
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.11, -r * 0.28, r * 0.22, r * 1.24, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      // Gold ferrules & bottom cap
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(-r * 0.14, -r * 0.24, r * 0.28, r * 0.18);
+      ctx.strokeRect(-r * 0.14, -r * 0.24, r * 0.28, r * 0.18);
       ctx.beginPath();
       ctx.arc(0, r * 0.94, r * 0.15, 0, Math.PI * 2);
       ctx.fill();
-      break;
-    }
-    case 'staff': {
-      ctx.rotate(-Math.PI / 5);
-      // Carved wooden staff shaft
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = Math.max(2, size * 0.12);
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.25);
-      ctx.lineTo(0, r * 0.95);
       ctx.stroke();
-      // Ornate prongs holding glowing orb
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = Math.max(1.4, size * 0.07);
+
+      // Golden wing cradle around glowing gem orb
+      ctx.fillStyle = goldMid;
       ctx.beginPath();
-      ctx.arc(0, -r * 0.52, r * 0.42, 0.25, Math.PI - 0.25);
-      ctx.stroke();
-      // Glowing elemental crystal orb
-      const orbG = ctx.createRadialGradient(-r * 0.1, -r * 0.6, r * 0.05, 0, -r * 0.55, r * 0.38);
-      orbG.addColorStop(0, '#ffffff');
-      orbG.addColorStop(0.4, def.accentColor);
-      orbG.addColorStop(1, def.color);
-      ctx.fillStyle = orbG;
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.55, r * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'bow': {
-      // Curved recurve bow limbs
-      ctx.strokeStyle = def.color;
-      ctx.lineWidth = Math.max(2, size * 0.11);
-      ctx.beginPath();
-      ctx.arc(-r * 0.15, 0, r * 0.78, -Math.PI * 0.44, Math.PI * 0.44);
-      ctx.stroke();
-      // Taut bowstring
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = Math.max(1, size * 0.04);
-      ctx.beginPath();
-      ctx.moveTo(r * 0.05, -r * 0.75);
-      ctx.lineTo(-r * 0.38, 0);
-      ctx.lineTo(r * 0.05, r * 0.75);
-      ctx.stroke();
-      // Nocked arrow with arrowhead & fletching
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = Math.max(1.5, size * 0.07);
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.5, 0);
-      ctx.lineTo(r * 0.88, 0);
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(r * 1.0, 0);
-      ctx.lineTo(r * 0.65, -r * 0.22);
-      ctx.lineTo(r * 0.65, r * 0.22);
+      ctx.moveTo(-r * 0.56, -r * 0.58);
+      ctx.quadraticCurveTo(-r * 0.42, -r * 0.16, 0, -r * 0.22);
+      ctx.quadraticCurveTo(r * 0.42, -r * 0.16, r * 0.56, -r * 0.58);
+      ctx.lineTo(r * 0.32, -r * 0.36);
+      ctx.lineTo(-r * 0.32, -r * 0.36);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+
+      drawGem(0, -r * 0.62, r * 0.34);
       break;
     }
-    case 'laser': {
-      ctx.rotate(-Math.PI / 8);
-      // Heavy sci-fi barrel body
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.2;
-      ctx.fillRect(-r * 0.85, -r * 0.32, r * 1.15, r * 0.55);
-      ctx.strokeRect(-r * 0.85, -r * 0.32, r * 1.15, r * 0.55);
-      // Glowing energy coils & emitter muzzle
-      ctx.fillStyle = def.color;
-      ctx.fillRect(r * 0.2, -r * 0.24, r * 0.65, r * 0.38);
-      ctx.fillStyle = def.accentColor;
-      ctx.fillRect(-r * 0.45, -r * 0.18, r * 0.45, r * 0.24);
-      // Pistol grip
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-r * 0.65, r * 0.22, r * 0.32, r * 0.5);
-      break;
-    }
+
     case 'tnt': {
-      // Bundled red dynamite sticks + white band + lit sparking fuse!
-      for (const ox of [-r * 0.42, 0, r * 0.42]) {
-        ctx.fillStyle = def.color;
-        ctx.strokeStyle = '#7f1d1d';
-        ctx.lineWidth = 1;
-        ctx.fillRect(ox - r * 0.2, -r * 0.55, r * 0.4, r * 1.25);
-        ctx.strokeRect(ox - r * 0.2, -r * 0.55, r * 0.4, r * 1.25);
-      }
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-r * 0.64, -r * 0.14, r * 1.28, r * 0.38);
-      ctx.fillStyle = '#111827';
-      ctx.fillRect(-r * 0.45, -r * 0.02, r * 0.9, r * 0.14);
-      // Curved fuse + spark
-      ctx.strokeStyle = '#d6d3d1';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.2, -r * 0.95, r * 0.55, -r * 0.82);
-      ctx.stroke();
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.arc(r * 0.58, -r * 0.82, r * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'creeper': {
-      // Armored energy shield emblem with creeper core
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#052e16';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.92);
-      ctx.lineTo(r * 0.82, -r * 0.52);
-      ctx.lineTo(r * 0.65, r * 0.45);
-      ctx.lineTo(0, r * 0.95);
-      ctx.lineTo(-r * 0.65, r * 0.45);
-      ctx.lineTo(-r * 0.82, -r * 0.52);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Creeper face inside shield
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-r * 0.36, -r * 0.3, r * 0.24, r * 0.24);
-      ctx.fillRect(r * 0.12, -r * 0.3, r * 0.24, r * 0.24);
-      ctx.fillRect(-r * 0.15, -r * 0.05, r * 0.3, r * 0.42);
-      break;
-    }
-    case 'anvil': {
-      // True blacksmith iron anvil silhouette!
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.95, -r * 0.48);
-      ctx.lineTo(r * 0.88, -r * 0.48);
-      ctx.lineTo(r * 0.72, -r * 0.02);
-      ctx.lineTo(r * 0.34, r * 0.08);
-      ctx.lineTo(r * 0.48, r * 0.52);
-      ctx.lineTo(r * 0.78, r * 0.78);
-      ctx.lineTo(-r * 0.78, r * 0.78);
-      ctx.lineTo(-r * 0.48, r * 0.52);
-      ctx.lineTo(-r * 0.34, r * 0.08);
-      ctx.lineTo(-r * 0.6, -r * 0.15);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = def.accentColor;
-      ctx.fillRect(-r * 0.65, -r * 0.42, r * 1.35, r * 0.16);
-      break;
-    }
-    case 'boomerang': {
-      // Sleek curved crescent glaive
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.82, -r * 0.68);
-      ctx.quadraticCurveTo(r * 0.92, -r * 0.88, r * 0.68, r * 0.85);
-      ctx.quadraticCurveTo(r * 0.25, -r * 0.15, -r * 0.82, -r * 0.68);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.5, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.55, -r * 0.58, r * 0.52, r * 0.48);
-      ctx.stroke();
-      break;
-    }
-    case 'trident': {
+      // 「棒」 Iron-Banded Studded Wooden War Club with glowing rune core
       ctx.rotate(-Math.PI / 4);
-      // Polearm shaft
-      ctx.strokeStyle = def.color;
-      ctx.lineWidth = Math.max(2, size * 0.1);
+      // Tapered wooden war-club body
+      ctx.fillStyle = wood;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.95);
-      ctx.lineTo(0, r * 0.95);
-      ctx.stroke();
-      // Curved 3-pronged ocean trident head
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = Math.max(1.8, size * 0.09);
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.48, -r * 0.78);
-      ctx.quadraticCurveTo(-r * 0.45, -r * 0.22, 0, -r * 0.22);
-      ctx.quadraticCurveTo(r * 0.45, -r * 0.22, r * 0.48, -r * 0.78);
-      ctx.stroke();
-      // Center spear tip
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.05);
-      ctx.lineTo(r * 0.18, -r * 0.65);
-      ctx.lineTo(-r * 0.18, -r * 0.65);
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-    case 'scythe': {
-      // Grim reaper long shaft + wicked curved crescent blade!
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = Math.max(2, size * 0.1);
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.55, r * 0.9);
-      ctx.lineTo(r * 0.15, -r * 0.75);
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.12, -r * 0.8);
-      ctx.quadraticCurveTo(r * 1.05, -r * 0.6, r * 0.78, r * 0.35);
-      ctx.quadraticCurveTo(r * 0.55, -r * 0.3, -r * 0.12, -r * 0.42);
+      ctx.moveTo(-r * 0.32, -r * 0.88);
+      ctx.lineTo(r * 0.32, -r * 0.88);
+      ctx.lineTo(r * 0.18, r * 0.45);
+      ctx.lineTo(r * 0.13, r * 0.92);
+      ctx.lineTo(-r * 0.13, r * 0.92);
+      ctx.lineTo(-r * 0.18, r * 0.45);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.2, -r * 0.72);
-      ctx.quadraticCurveTo(r * 0.92, -r * 0.48, r * 0.74, r * 0.2);
-      ctx.stroke();
+
+      // Riveted iron bands + spikes
+      ctx.fillStyle = steelMid;
+      ctx.fillRect(-r * 0.34, -r * 0.78, r * 0.68, r * 0.2);
+      ctx.strokeRect(-r * 0.34, -r * 0.78, r * 0.68, r * 0.2);
+      ctx.fillRect(-r * 0.28, -r * 0.32, r * 0.56, r * 0.18);
+      ctx.strokeRect(-r * 0.28, -r * 0.32, r * 0.56, r * 0.18);
+      // Leather grip wrap
+      ctx.fillStyle = leather;
+      ctx.fillRect(-r * 0.14, r * 0.42, r * 0.28, r * 0.42);
+      ctx.strokeRect(-r * 0.14, r * 0.42, r * 0.28, r * 0.42);
+      // Glowing elemental rune core
+      drawGem(0, -r * 0.52, r * 0.18);
       break;
     }
-    case 'turret': {
-      // Twin-barrel mechanical rotary cannon!
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.arc(-r * 0.2, r * 0.25, r * 0.52, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = def.color;
-      ctx.fillRect(-r * 0.15, -r * 0.42, r * 1.0, r * 0.26);
-      ctx.fillRect(-r * 0.15, -r * 0.04, r * 1.0, r * 0.26);
-      ctx.fillStyle = def.accentColor;
-      ctx.beginPath();
-      ctx.arc(-r * 0.2, r * 0.25, r * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
+
     case 'potion': {
-      // Round glass alchemist flask with cork & glowing bubbling potion!
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(-r * 0.2, -r * 0.92, r * 0.4, r * 0.28);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(-r * 0.26, -r * 0.68, r * 0.52, r * 0.3);
-      ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 1.5;
+      // Medieval RPG Holy-Water Flask with leather harness, brass collar & cork
+      // Cork stopper
+      ctx.fillStyle = '#a1622e';
       ctx.beginPath();
-      ctx.arc(0, r * 0.22, r * 0.65, 0, Math.PI * 2);
+      ctx.roundRect(-r * 0.18, -r * 0.96, r * 0.36, r * 0.26, r * 0.06);
       ctx.fill();
       ctx.stroke();
-      // Bubbles & glass reflection
-      ctx.fillStyle = def.accentColor;
-      ctx.beginPath();
-      ctx.arc(-r * 0.2, r * 0.12, r * 0.18, 0, Math.PI * 2);
-      ctx.arc(r * 0.22, r * 0.32, r * 0.12, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'slime': {
-      // Glossy bouncy slime dome with cute eyes & sheen!
+      // Glass neck + gold filigree collar
+      ctx.fillStyle = steelHi;
+      ctx.fillRect(-r * 0.24, -r * 0.72, r * 0.48, r * 0.3);
+      ctx.strokeRect(-r * 0.24, -r * 0.72, r * 0.48, r * 0.3);
+      ctx.fillStyle = goldMid;
+      ctx.fillRect(-r * 0.28, -r * 0.54, r * 0.56, r * 0.14);
+      ctx.strokeRect(-r * 0.28, -r * 0.54, r * 0.56, r * 0.14);
+
+      // Round glass body filled with luminous potion
       ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#14532d';
-      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, r * 0.2, r * 0.72, Math.PI, 0);
-      ctx.quadraticCurveTo(r * 0.72, r * 0.78, 0, r * 0.78);
-      ctx.quadraticCurveTo(-r * 0.72, r * 0.78, -r * 0.72, r * 0.2);
-      ctx.closePath();
+      ctx.arc(0, r * 0.22, r * 0.64, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = def.accentColor;
+      // Leather cross-strap & brass emblem
+      ctx.strokeStyle = leather;
+      ctx.lineWidth = Math.max(2.2, lw * 1.15);
       ctx.beginPath();
-      ctx.ellipse(-r * 0.26, -r * 0.1, r * 0.2, r * 0.1, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#0f172a';
+      ctx.moveTo(-r * 0.58, r * 0.22);
+      ctx.lineTo(r * 0.58, r * 0.22);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = lw;
+      // Glass specular sheen
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.75;
       ctx.beginPath();
-      ctx.arc(-r * 0.24, r * 0.22, r * 0.1, 0, Math.PI * 2);
-      ctx.arc(r * 0.24, r * 0.22, r * 0.1, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.24, 0, r * 0.16, r * 0.09, -0.55, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
+      drawGem(0, r * 0.22, r * 0.16, goldHi, '#ffffff');
       break;
     }
+
     case 'crystal': {
-      // Faceted glowing amethyst crystal cluster!
+      // Winged Golden Twin-Crest Relic (雙翼魔導紋章)
+      // Spread gold/silver wings behind faceted arcane jewel
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = side < 0 ? '#f8fafc' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.18, r * 0.18);
+        ctx.quadraticCurveTo(side * r * 0.96, -r * 0.56, side * r * 0.88, -r * 0.82);
+        ctx.quadraticCurveTo(side * r * 0.52, -r * 0.48, side * r * 0.22, -r * 0.28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Golden mount & faceted crystal
       ctx.fillStyle = def.color;
-      ctx.strokeStyle = '#3b0764';
-      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.98);
-      ctx.lineTo(r * 0.56, -r * 0.18);
-      ctx.lineTo(r * 0.34, r * 0.85);
-      ctx.lineTo(-r * 0.34, r * 0.85);
-      ctx.lineTo(-r * 0.56, -r * 0.18);
+      ctx.moveTo(0, -r * 0.88);
+      ctx.lineTo(r * 0.44, -r * 0.06);
+      ctx.lineTo(0, r * 0.86);
+      ctx.lineTo(-r * 0.44, -r * 0.06);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Bright inner facet
+      // Inner light facet
       ctx.fillStyle = def.accentColor;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.76);
-      ctx.lineTo(r * 0.24, -r * 0.12);
-      ctx.lineTo(0, r * 0.55);
-      ctx.lineTo(-r * 0.24, -r * 0.12);
+      ctx.moveTo(0, -r * 0.66);
+      ctx.lineTo(r * 0.2, -r * 0.06);
+      ctx.lineTo(0, r * 0.46);
+      ctx.lineTo(-r * 0.2, -r * 0.06);
       ctx.closePath();
       ctx.fill();
+      // Gold clasp at base
+      ctx.fillStyle = goldMid;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.62, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       break;
     }
   }
@@ -4350,6 +4816,67 @@ export function drawRealisticProjectile(
     ctx.moveTo(-hw * 0.85, hh * 0.25);
     ctx.quadraticCurveTo(0, -hh * 0.65, hw * 0.78, -hh * 0.08);
     ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (p.kind === 'mana_wave' && p.width && p.height) {
+    // 魔力之歌 / 曼納加 (Song of Mana / Mannajja): luminous expanding horizontal sonic wave bar!
+    const progress = 1 - lifeRatio;
+    const alpha = Math.min(1, lifeRatio * 1.35) * Math.min(1, progress * 6 + 0.35);
+    const hw = p.width / 2;
+    const hh = p.height / 2;
+    ctx.translate(p.x, p.y);
+
+    // Soft glowing sonic band gradient
+    const g = ctx.createLinearGradient(0, -hh, 0, hh);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.25, p.color);
+    g.addColorStop(0.5, p.accentColor);
+    g.addColorStop(0.75, p.color);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh, p.width, p.height, hh * 0.65);
+    ctx.fill();
+
+    // Crisp outer acoustic wave border + glowing sine-wave chord line
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh * 0.78, p.width, p.height * 0.78, hh * 0.55);
+    ctx.stroke();
+
+    // Harmonic musical pulse wave running across the horizontal zone
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    const steps = 16;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const wx = -hw + f * p.width;
+      const amp = Math.sin(f * Math.PI) * hh * 0.45;
+      const wy = Math.sin(f * Math.PI * 4 + progress * 14) * amp;
+      if (i === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+
+    // Outward sonic push chevrons on left & right ends
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 2.6;
+    const dir = p.vx >= 0 ? 1 : -1;
+    for (const offset of [0.68, 0.9]) {
+      const cx = dir * hw * offset;
+      ctx.beginPath();
+      ctx.moveTo(cx - dir * 10, -hh * 0.52);
+      ctx.lineTo(cx + dir * 6, 0);
+      ctx.lineTo(cx - dir * 10, hh * 0.52);
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }
@@ -4708,43 +5235,57 @@ export function drawRealisticProjectile(
     ctx.arc(r * 0.15, 0, r * 0.42, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.kind === 'knife') {
-    // Throwing Knife: blazing high-speed razor dagger with crisp wind wake!
+    // 「匕首」 Fantasy RPG Armory Jeweled Dagger with espresso ink outline, beveled blade & golden S-guard
     ctx.rotate(velAng);
-    // Speed streak wake
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.52;
     ctx.strokeStyle = p.accentColor;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.moveTo(-r * 4.2, 0);
-    ctx.lineTo(-r * 0.9, 0);
-    ctx.moveTo(-r * 3.1, -r * 0.45);
-    ctx.lineTo(-r * 1.1, -r * 0.28);
-    ctx.moveTo(-r * 3.1, r * 0.45);
-    ctx.lineTo(-r * 1.1, r * 0.28);
+    ctx.lineTo(-r * 1.1, 0);
+    ctx.moveTo(-r * 3.0, -r * 0.44);
+    ctx.lineTo(-r * 1.2, -r * 0.25);
+    ctx.moveTo(-r * 3.0, r * 0.44);
+    ctx.lineTo(-r * 1.2, r * 0.25);
     ctx.stroke();
 
-    // Gleaming metallic blade
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#f8fafc';
-    ctx.strokeStyle = p.color;
+    // Two-tone beveled steel blade
+    ctx.fillStyle = '#f1f5f9';
+    ctx.strokeStyle = '#2c1c12';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(r * 2.1, 0);
-    ctx.lineTo(r * 0.2, -r * 0.58);
-    ctx.lineTo(-r * 0.95, -r * 0.32);
-    ctx.lineTo(-r * 0.95, r * 0.32);
-    ctx.lineTo(r * 0.2, r * 0.58);
+    ctx.moveTo(r * 2.15, 0);
+    ctx.lineTo(r * 0.22, -r * 0.56);
+    ctx.lineTo(-r * 0.9, -r * 0.3);
+    ctx.lineTo(-r * 0.9, r * 0.3);
+    ctx.lineTo(r * 0.22, r * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#b8c6d8';
+    ctx.beginPath();
+    ctx.moveTo(r * 2.05, 0);
+    ctx.lineTo(r * 0.22, r * 0.5);
+    ctx.lineTo(-r * 0.86, r * 0.28);
+    ctx.lineTo(-r * 0.86, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Guard & grip
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(-r * 1.15, -r * 0.55, r * 0.25, r * 1.1);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(-r * 1.85, -r * 0.24, r * 0.7, r * 0.48);
+    // Ornate golden crossguard & leather grip
+    ctx.fillStyle = '#e5a93c';
+    ctx.fillRect(-r * 1.15, -r * 0.58, r * 0.28, r * 1.16);
+    ctx.strokeRect(-r * 1.15, -r * 0.58, r * 0.28, r * 1.16);
+    ctx.fillStyle = '#6b3e1b';
+    ctx.fillRect(-r * 1.85, -r * 0.22, r * 0.7, r * 0.44);
+    ctx.strokeRect(-r * 1.85, -r * 0.22, r * 0.7, r * 0.44);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(-r * 1.92, 0, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else if (p.kind === 'axe') {
-    // High-Arc Thrown Battleaxe: furiously spinning heavy twin-blade axe with silver cleave blur!
+    // 「鉞」 Ornate Double-Bladed Gold-Filigree Battleaxe with espresso ink outline & steel cleave blur
     const ang = p.angle ?? (Date.now() / 55) % (Math.PI * 2);
     ctx.globalAlpha = 0.32;
     ctx.strokeStyle = p.accentColor;
@@ -4755,13 +5296,18 @@ export function drawRealisticProjectile(
 
     ctx.globalAlpha = 1;
     ctx.rotate(ang);
-    // Wooden haft
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(-r * 0.16, -r * 1.05, r * 0.32, r * 2.1);
-    // Heavy double axe blades
+    // Warm wooden haft + dark ink outline
+    ctx.fillStyle = '#8c5830';
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.16, -r * 1.05, r * 0.32, r * 2.1, r * 0.1);
+    ctx.fill();
+    ctx.stroke();
+    // Heavy double engraved steel axe blades with golden filigree
     for (const side of [-1, 1]) {
-      ctx.fillStyle = p.color;
-      ctx.strokeStyle = '#0f172a';
+      ctx.fillStyle = '#b8c6d8';
+      ctx.strokeStyle = '#2c1c12';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(side * r * 0.14, -r * 0.65);
@@ -4771,18 +5317,32 @@ export function drawRealisticProjectile(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Gleaming sharpened edge
-      ctx.strokeStyle = '#ffffff';
+      // Golden inlay ornament
+      ctx.strokeStyle = '#e5a93c';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.28, -r * 0.45);
+      ctx.quadraticCurveTo(side * r * 0.75, -r * 0.62, side * r * 0.78, -r * 0.18);
+      ctx.stroke();
+      // Gleaming bright razor edge
+      ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(side * r * 1.08, -r * 0.8);
       ctx.quadraticCurveTo(side * r * 1.36, -r * 0.3, side * r * 1.12, r * 0.18);
       ctx.stroke();
     }
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.34, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else if (p.kind === 'cross') {
-    // Sacred Boomerang Cross: spinning radiant cross with glowing ring halo!
+    // 「暗器四芒十字星」 Beveled Steel & Gold Spinning Boomerang Cross-Shuriken
     const ang = p.angle ?? (Date.now() / 65) % (Math.PI * 2);
-    ctx.globalAlpha = 0.34;
+    ctx.globalAlpha = 0.32;
     ctx.strokeStyle = p.accentColor;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
@@ -4791,26 +5351,178 @@ export function drawRealisticProjectile(
 
     ctx.globalAlpha = 1;
     ctx.rotate(ang);
-    // Radiant Cross arms
-    ctx.fillStyle = p.color;
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = '#2c1c12';
     ctx.lineWidth = 1.6;
-    const armL = r * 1.25;
-    const armW = r * 0.38;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(r * 1.32, 0);
+      ctx.lineTo(r * 0.36, -r * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#b8c6d8';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(r * 1.32, 0);
+      ctx.lineTo(r * 0.36, r * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.36, -r * 0.34);
+      ctx.lineTo(r * 1.32, 0);
+      ctx.lineTo(r * 0.36, r * 0.34);
+      ctx.stroke();
+    }
+    // Golden center ring + elemental gem
+    ctx.fillStyle = '#e5a93c';
     ctx.beginPath();
-    ctx.roundRect(-armW, -armL, armW * 2, armL * 2, r * 0.18);
-    ctx.roundRect(-armL, -armW, armL * 2, armW * 2, r * 0.18);
+    ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    // Inner glowing sacred jewel
-    ctx.fillStyle = p.accentColor;
+    ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
     ctx.fill();
+  } else if (p.kind === 'pistol_bolt') {
+    // 雙槍 (紅槍／藍槍) Blazing Diagonal Precision Crossbow/Pistol Tracer Bolt!
+    ctx.rotate(velAng);
+    const tail = ctx.createLinearGradient(-r * 4.4, 0, r * 0.8, 0);
+    tail.addColorStop(0, 'rgba(255,255,255,0)');
+    tail.addColorStop(0.5, p.color);
+    tail.addColorStop(1, '#ffffff');
+    ctx.fillStyle = tail;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.5, 0);
+    ctx.lineTo(-r * 4.2, -r * 0.46);
+    ctx.lineTo(-r * 3.1, 0);
+    ctx.lineTo(-r * 4.2, r * 0.46);
+    ctx.closePath();
+    ctx.fill();
+
+    // Steel-gold bullet spearhead with dark RPG ink outline
+    ctx.fillStyle = p.accentColor;
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.65, 0);
+    ctx.lineTo(r * 0.25, -r * 0.55);
+    ctx.lineTo(-r * 0.9, -r * 0.34);
+    ctx.lineTo(-r * 0.9, r * 0.34);
+    ctx.lineTo(r * 0.25, r * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+    ctx.arc(r * 0.45, 0, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'dove_shot') {
+    // 黑白鴿子 / 破壞者 (Twin Doves / Vandalier): Radiant winged feather-plume dart!
+    ctx.rotate(velAng);
+    // Flowing feathered ribbon wake
+    ctx.globalAlpha = 0.48;
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 3.4, 0);
+    ctx.quadraticCurveTo(-r * 1.6, -r * 0.6, 0, 0);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    // Winged feather quill silhouette
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.85, 0);
+    ctx.quadraticCurveTo(r * 0.45, -r * 0.95, -r * 1.35, -r * 0.48);
+    ctx.lineTo(-r * 0.72, 0);
+    ctx.lineTo(-r * 1.35, r * 0.48);
+    ctx.quadraticCurveTo(r * 0.45, r * 0.95, r * 1.85, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Bright feather spine
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.65, 0);
+    ctx.lineTo(r * 1.45, 0);
+    ctx.stroke();
+  } else if (p.kind === 'runetracer') {
+    // 符文追蹤器 / 沒有未來 (Runetracer / No Future): High-contrast bouncing piercing rune beam-lance!
+    ctx.rotate(velAng);
+    // Long vibrant bouncing rune ribbon tail
+    const wake = ctx.createLinearGradient(-r * 5.6, 0, r * 0.8, 0);
+    wake.addColorStop(0, 'rgba(255,255,255,0)');
+    wake.addColorStop(0.45, p.color);
+    wake.addColorStop(0.85, p.accentColor);
+    wake.addColorStop(1, '#ffffff');
+    ctx.fillStyle = wake;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.3, 0);
+    ctx.lineTo(-r * 5.4, -r * 0.72);
+    ctx.lineTo(-r * 4.2, 0);
+    ctx.lineTo(-r * 5.4, r * 0.72);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crystalline gold-trimmed rune diamond spearhead
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.85, 0);
+    ctx.lineTo(r * 0.15, -r * 0.72);
+    ctx.lineTo(-r * 1.05, 0);
+    ctx.lineTo(r * 0.15, r * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(r * 0.18, 0, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'holy_flask') {
+    // 聖水 / 拉博拉 (Santa Water / La Borra): Arcing RPG glass holy-water flask!
+    const ang = p.angle ?? (Date.now() / 110) % (Math.PI * 2);
+    // Landing target indicator circle
+    if (p.targetX !== undefined && p.targetY !== undefined) {
+      ctx.restore();
+      ctx.save();
+      const tr = p.explodeRadius ?? 70;
+      ctx.globalAlpha = 0.25;
+      ctx.strokeStyle = p.accentColor;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.arc(p.targetX, p.targetY, tr * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.translate(p.x, p.y);
+    }
+    ctx.rotate(ang);
+    ctx.strokeStyle = '#2c1c12';
+    ctx.lineWidth = 1.6;
+    // Cork & neck
+    ctx.fillStyle = '#a1622e';
+    ctx.fillRect(-r * 0.24, -r * 1.15, r * 0.48, r * 0.32);
+    ctx.strokeRect(-r * 0.24, -r * 1.15, r * 0.48, r * 0.32);
+    ctx.fillStyle = '#e5a93c';
+    ctx.fillRect(-r * 0.32, -r * 0.85, r * 0.64, r * 0.24);
+    ctx.strokeRect(-r * 0.32, -r * 0.85, r * 0.64, r * 0.24);
+    // Glowing bottle body
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(0, r * 0.15, r * 0.82, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.78;
+    ctx.beginPath();
+    ctx.arc(-r * 0.28, -r * 0.1, r * 0.24, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.fillStyle = p.color;

@@ -178,10 +178,15 @@ interface PlayerProjectile {
     | 'tnt'
     | 'boomerang'
     | 'whip'
+    | 'mana_wave'
     | 'wand_bolt'
     | 'knife'
     | 'axe'
     | 'cross'
+    | 'pistol_bolt'
+    | 'dove_shot'
+    | 'runetracer'
+    | 'holy_flask'
     | 'slash'
     | 'laser'
     | 'lightning'
@@ -194,6 +199,10 @@ interface PlayerProjectile {
   homing?: boolean;
   gravity?: number;
   bounceScreen?: boolean;
+  bounceObstacles?: boolean;
+  explodeOnBounce?: boolean;
+  explodeOnHit?: boolean;
+  hitExplodeCd?: number;
   boomerangAx?: number;
   boomerangAy?: number;
   boomerangInitVx?: number;
@@ -201,7 +210,15 @@ interface PlayerProjectile {
   boomerangReversed?: boolean;
   heavyHit?: boolean;
   splitOnHit?: boolean;
-  leaveZone?: { radius: number; duration: number; color: string; slow?: boolean };
+  leaveZone?: {
+    radius: number;
+    duration: number;
+    color: string;
+    slow?: boolean;
+    pullTowardPlayer?: boolean;
+    pullSpeed?: number;
+    growRate?: number;
+  };
   knockback?: number;
   angle?: number;
   spinSpeed?: number;
@@ -239,6 +256,9 @@ interface GroundZone {
   maxLife: number;
   tickTimer: number;
   slow?: boolean;
+  pullTowardPlayer?: boolean;
+  pullSpeed?: number;
+  growRate?: number;
 }
 
 interface EnemyBullet {
@@ -482,6 +502,8 @@ export class GameEngine {
   private shockwaves: Shockwave[] = [];
   private impactSlashes: ImpactSlash[] = [];
   private delayedVolleys: DelayedVolley[] = [];
+  private doveSweepAngle = 0;
+  private phieraggiAngle = 0;
   private spawnTimer = 0.2;
   private ringSpawnTimer = 26;
   private mapLayout: MapLayoutId = 'cross';
@@ -2505,16 +2527,43 @@ export class GameEngine {
       const def = WEAPONS[w.id];
       if (!def || def.pattern !== 'orbital') continue;
       const lvMult = 1 + (w.level - 1) * 0.15;
-      specs.push({
-        weaponId: w.id,
-        count: Math.min(10, (def.isSuper ? 4 : 2) + Math.floor((w.level + 1) / 2)),
-        radius: 94 + ringIdx * 36 + w.level * 8,
-        damage: Math.round(def.baseDamage * lvMult * this.getAttackMult()),
-        color: def.color,
-        accentColor: def.accentColor,
-        isSuper: def.isSuper,
-      });
-      ringIdx++;
+      const baseDmg = Math.round(def.baseDamage * lvMult * this.getAttackMult());
+      if (def.isSuper) {
+        // 邪惡晚禱 (Unholy Vespers): permanent dual-layered counter-rotating fortress rings!
+        const innerCount = Math.min(8, 4 + Math.floor(w.level / 2));
+        const outerCount = Math.min(10, 5 + Math.floor((w.level + 1) / 2));
+        specs.push({
+          weaponId: w.id,
+          count: innerCount,
+          radius: 92 + ringIdx * 24 + w.level * 5,
+          damage: baseDmg,
+          color: def.color,
+          accentColor: def.accentColor,
+          isSuper: true,
+        });
+        ringIdx++;
+        specs.push({
+          weaponId: w.id,
+          count: outerCount,
+          radius: 148 + ringIdx * 18 + w.level * 6,
+          damage: Math.round(baseDmg * 0.85),
+          color: def.accentColor,
+          accentColor: def.color,
+          isSuper: true,
+        });
+        ringIdx++;
+      } else {
+        specs.push({
+          weaponId: w.id,
+          count: Math.min(10, 2 + Math.floor((w.level + 1) / 2)),
+          radius: 94 + ringIdx * 36 + w.level * 8,
+          damage: baseDmg,
+          color: def.color,
+          accentColor: def.accentColor,
+          isSuper: false,
+        });
+        ringIdx++;
+      }
     }
     return specs;
   }
@@ -2536,8 +2585,8 @@ export class GameEngine {
   }
 
   private updateOrbitalsAndAura(dt: number) {
-    // King Bible style brisk protective rotation!
-    this.orbitalAngle += dt * 4.35;
+    // King Bible & Unholy Vespers brisk protective rotation!
+    this.orbitalAngle += dt * 4.45;
     for (const [eid, cd] of this.orbitalHitCooldowns.entries()) {
       if (cd - dt <= 0) this.orbitalHitCooldowns.delete(eid);
       else this.orbitalHitCooldowns.set(eid, cd - dt);
@@ -2551,16 +2600,16 @@ export class GameEngine {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
-        const orbRad = spec.isSuper ? 22 : 18;
+        const orbRad = spec.isSuper ? 23 : 18;
         for (const e of this.enemies) {
           if (this.orbitalHitCooldowns.has(e.id)) continue;
           if (Math.hypot(e.x - ox, e.y - oy) <= e.radius + orbRad) {
-            this.orbitalHitCooldowns.set(e.id, 0.36);
+            this.orbitalHitCooldowns.set(e.id, spec.isSuper ? 0.24 : 0.36);
             soundEngine.playOrbitalHit();
             const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
             this.damageEnemy(e, spec.damage, spec.color, {
               hitAngle: pushAng,
-              knockbackSpeed: 290,
+              knockbackSpeed: spec.isSuper ? 340 : 290,
               heavy: spec.isSuper,
             });
           }
@@ -2592,9 +2641,23 @@ export class GameEngine {
     for (const z of this.groundZones) {
       z.life -= dt;
       if (z.life <= 0) continue;
+      // 拉博拉 (La Borra): expanding holy pools steadily drift and converge toward the player!
+      if (z.pullTowardPlayer) {
+        const dx = this.playerX - z.x;
+        const dy = this.playerY - z.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 28) {
+          const pullSpd = z.pullSpeed ?? 76;
+          z.x += (dx / dist) * pullSpd * dt;
+          z.y += (dy / dist) * pullSpd * dt;
+        }
+      }
+      if (z.growRate) {
+        z.radius = Math.min(185, z.radius + z.growRate * dt);
+      }
       z.tickTimer -= dt;
       if (z.tickTimer <= 0) {
-        z.tickTimer = 0.45;
+        z.tickTimer = z.pullTowardPlayer ? 0.36 : 0.44;
         for (const e of this.enemies) {
           if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
             this.damageEnemy(e, z.damage, z.color);
@@ -2873,6 +2936,307 @@ export class GameEngine {
           if (i === 0) throwCross();
           else this.delayedVolleys.push({ timer: i * 0.12, fn: throwCross });
         }
+        break;
+      }
+      case 'song_of_mana':
+      case 'mannajja': {
+        // 魔力之歌 (Song of Mana) & 曼納加 (Mannajja): wide horizontal sonic wave bands sweeping LEFT & RIGHT with piercing + knockback!
+        const isMannajja = def.pattern === 'mannajja';
+        const waveW = (isMannajja ? 235 : 160) * rangeMult + w.level * (isMannajja ? 16 : 12);
+        const waveH = (isMannajja ? 84 : 52) * rangeMult + w.level * (isMannajja ? 6 : 4);
+        const speed = isMannajja ? 410 : 350;
+        const life = isMannajja ? 0.68 : 0.56;
+        const waveCount = isMannajja ? 2 : w.level >= 6 ? 2 : 1;
+
+        for (let pulse = 0; pulse < waveCount; pulse++) {
+          const spawnPair = () => {
+            soundEngine.playManaWave(isMannajja);
+            for (const dir of [-1, 1]) {
+              this.projectiles.push({
+                x: this.playerX + dir * (waveW * 0.32),
+                y: this.playerY,
+                vx: dir * speed,
+                vy: 0,
+                radius: waveH * 0.5,
+                width: waveW,
+                height: waveH,
+                damage: dmg,
+                color: def.color,
+                accentColor: def.accentColor,
+                life,
+                maxLife: life,
+                pierce: 99,
+                hitIds: new Set(),
+                kind: 'mana_wave',
+                knockback: isMannajja ? 330 : 265,
+                heavyHit: isMannajja,
+                slowDuration: isMannajja ? 2.6 : slowDur,
+              });
+            }
+          };
+          if (pulse === 0) spawnPair();
+          else this.delayedVolleys.push({ timer: pulse * 0.17, fn: spawnPair });
+        }
+        break;
+      }
+      case 'dual_pistol_a':
+      case 'dual_pistol_b': {
+        // 雙槍 (紅槍／藍槍): Red Pistol fires NE/SW diagonal streams; Blue Pistol fires NW/SE diagonal streams!
+        const isBlue = def.pattern === 'dual_pistol_b';
+        const baseAngles = isBlue
+          ? [(-3 * Math.PI) / 4, Math.PI / 4] // 西北 + 東南
+          : [-Math.PI / 4, (3 * Math.PI) / 4]; // 東北 + 西南
+        const bursts = 2 + Math.floor(w.level / 2);
+        const speed = 640 + w.level * 18;
+        const pierce = 2 + Math.floor(w.level / 3);
+        const angles =
+          w.level >= 4
+            ? [...baseAngles, baseAngles[0] + (isBlue ? -0.18 : 0.18), baseAngles[1] + (isBlue ? -0.18 : 0.18)]
+            : baseAngles;
+
+        for (let b = 0; b < bursts; b++) {
+          const fireBurst = () => {
+            soundEngine.playPistolShot(isBlue);
+            for (const ang of angles) {
+              const jitter = (Math.random() - 0.5) * 0.06;
+              const a = ang + jitter;
+              this.projectiles.push({
+                x: this.playerX + Math.cos(a) * 14,
+                y: this.playerY + Math.sin(a) * 14,
+                vx: Math.cos(a) * speed,
+                vy: Math.sin(a) * speed,
+                radius: 7.5 + Math.min(3, w.level * 0.3),
+                damage: Math.round(dmg * 1.1),
+                color: def.color,
+                accentColor: def.accentColor,
+                life: 0.95,
+                maxLife: 0.95,
+                pierce,
+                hitIds: new Set(),
+                kind: 'pistol_bolt',
+                knockback: 135,
+                slowDuration: slowDur,
+              });
+            }
+          };
+          if (b === 0) fireBurst();
+          else this.delayedVolleys.push({ timer: b * 0.08, fn: fireBurst });
+        }
+        break;
+      }
+      case 'phieraggi': {
+        // 菲拉吉 (Phieraggi): Rotating multi-beam high-power crimson-cyan laser rays sweeping around the player!
+        const beams = 4 + Math.min(2, Math.floor(w.level / 3));
+        const len = (def.range + 90 + w.level * 32) * rangeMult;
+        const pulses = 3;
+        for (let p = 0; p < pulses; p++) {
+          const sweepPulse = () => {
+            soundEngine.playPhieraggiBeam();
+            this.phieraggiAngle += 0.24;
+            for (let i = 0; i < beams; i++) {
+              const ang = this.phieraggiAngle + (Math.PI * 2 * i) / beams;
+              const endX = this.playerX + Math.cos(ang) * len;
+              const endY = this.playerY + Math.sin(ang) * len;
+              const col = i % 2 === 0 ? def.color : def.accentColor;
+              this.fireLaserLine(
+                this.playerX,
+                this.playerY,
+                endX,
+                endY,
+                Math.round(dmg * 0.72),
+                col,
+                '#ffffff',
+                20,
+                slowDur
+              );
+            }
+          };
+          if (p === 0) sweepPulse();
+          else this.delayedVolleys.push({ timer: p * 0.16, fn: sweepPulse });
+        }
+        break;
+      }
+      case 'twin_doves':
+      case 'vandalier': {
+        // 黑白鴿子 (Twin Doves) & 破壞者 (Vandalier): Opposing CW & CCW winged streams sweeping the battlefield!
+        const isVandalier = def.pattern === 'vandalier';
+        const shotsPerWing = (isVandalier ? 4 : 2) + Math.floor((w.level + 1) / 2);
+        const speed = isVandalier ? 460 : 410;
+        const startAng = this.doveSweepAngle;
+        this.doveSweepAngle += isVandalier ? 0.95 : 0.72;
+
+        for (let s = 0; s < shotsPerWing; s++) {
+          const fireWingShot = () => {
+            soundEngine.playDoveWing();
+            const step = s * (isVandalier ? 0.34 : 0.28);
+            const whiteAng = startAng + step;
+            const blackAng = -startAng + Math.PI - step;
+            const pairList: [number, string, string][] = [
+              [whiteAng, '#f8fafc', '#fef08a'],
+              [blackAng, '#a855f7', '#f5d0fe'],
+            ];
+            if (isVandalier) {
+              pairList.push([whiteAng + Math.PI, '#38bdf8', '#e0f2fe']);
+              pairList.push([blackAng + Math.PI, '#f43f5e', '#fecdd3']);
+            }
+            for (const [ang, col, acc] of pairList) {
+              this.projectiles.push({
+                x: this.playerX + Math.cos(ang) * 18,
+                y: this.playerY + Math.sin(ang) * 18,
+                vx: Math.cos(ang) * speed,
+                vy: Math.sin(ang) * speed,
+                radius: isVandalier ? 10 : 8,
+                damage: dmg,
+                color: col,
+                accentColor: acc,
+                life: isVandalier ? 1.35 : 1.15,
+                maxLife: isVandalier ? 1.35 : 1.15,
+                pierce: isVandalier ? 4 : 2,
+                hitIds: new Set(),
+                kind: 'dove_shot',
+                explodeRadius: isVandalier ? 62 * rangeMult : undefined,
+                knockback: 140,
+                slowDuration: slowDur,
+              });
+            }
+          };
+          if (s === 0) fireWingShot();
+          else this.delayedVolleys.push({ timer: s * 0.085, fn: fireWingShot });
+        }
+        break;
+      }
+      case 'santa_water':
+      case 'la_borra': {
+        // 聖水 (Santa Water) & 拉博拉 (La Borra): Tosses flasks to random on-screen spots; La Borra pools grow & converge toward the player!
+        const isLaBorra = def.pattern === 'la_borra';
+        const flasks = (isLaBorra ? 3 : 2) + Math.floor(w.level / 2);
+        const zoneRad = (isLaBorra ? 92 : 68) * rangeMult + w.level * (isLaBorra ? 11 : 9);
+        const zoneDur = (isLaBorra ? 5.2 : 4.2) * (this.getElementTier('poison') >= 2 ? 1.35 : 1);
+        const halfW = Math.min(340, this.canvas.width * 0.4);
+        const halfH = Math.min(240, this.canvas.height * 0.38);
+
+        for (let i = 0; i < flasks; i++) {
+          const tossFlask = () => {
+            soundEngine.playShoot();
+            const tx = this.playerX + (Math.random() * 2 - 1) * halfW;
+            const ty = this.playerY + (Math.random() * 2 - 1) * halfH;
+            const flightTime = 0.42;
+            this.projectiles.push({
+              x: this.playerX,
+              y: this.playerY - 14,
+              vx: (tx - this.playerX) / flightTime,
+              vy: (ty - (this.playerY - 14)) / flightTime - 190,
+              gravity: 900,
+              radius: isLaBorra ? 13 : 11,
+              damage: Math.round(dmg * (isLaBorra ? 0.62 : 0.48)),
+              color: def.color,
+              accentColor: def.accentColor,
+              life: flightTime,
+              maxLife: flightTime,
+              pierce: 99,
+              hitIds: new Set(),
+              kind: 'holy_flask',
+              angle: 0,
+              spinSpeed: 12,
+              targetX: tx,
+              targetY: ty,
+              explodeRadius: zoneRad,
+              leaveZone: {
+                radius: zoneRad,
+                duration: zoneDur,
+                color: def.color,
+                slow: def.slow || isLaBorra,
+                pullTowardPlayer: isLaBorra,
+                pullSpeed: isLaBorra ? 78 : undefined,
+                growRate: isLaBorra ? 13 : 4,
+              },
+            });
+          };
+          if (i === 0) tossFlask();
+          else this.delayedVolleys.push({ timer: i * 0.1, fn: tossFlask });
+        }
+        break;
+      }
+      case 'runetracer':
+      case 'no_future': {
+        // 符文追蹤器 (Runetracer) & 沒有未來 (No Future): Random-angle piercing bolts bouncing off screen edges AND map obstacles!
+        // No Future triggers explosive AoE blasts on bounce and collision!
+        const isNoFuture = def.pattern === 'no_future';
+        const count = (isNoFuture ? 3 : 2) + Math.floor((w.level + 1) / 2);
+        const speed = (isNoFuture ? 560 : 490) + w.level * 22;
+        const duration = (isNoFuture ? 4.2 : 3.2) + w.level * 0.42;
+
+        for (let i = 0; i < count; i++) {
+          const launchRune = () => {
+            soundEngine.playRunetracer();
+            const ang = Math.random() * Math.PI * 2;
+            this.projectiles.push({
+              x: this.playerX,
+              y: this.playerY,
+              vx: Math.cos(ang) * speed,
+              vy: Math.sin(ang) * speed,
+              radius: (isNoFuture ? 13 : 10) * Math.min(1.4, rangeMult),
+              damage: dmg,
+              color: def.color,
+              accentColor: def.accentColor,
+              life: duration,
+              maxLife: duration,
+              pierce: 99,
+              hitIds: new Set(),
+              kind: 'runetracer',
+              bounceScreen: true,
+              bounceObstacles: true,
+              explodeOnBounce: isNoFuture,
+              explodeOnHit: isNoFuture,
+              explodeRadius: isNoFuture ? (86 + w.level * 8) * rangeMult : undefined,
+              knockback: 185,
+              heavyHit: isNoFuture,
+              slowDuration: slowDur,
+            });
+          };
+          if (i === 0) launchRune();
+          else this.delayedVolleys.push({ timer: i * 0.09, fn: launchRune });
+        }
+        break;
+      }
+      case 'thunder_loop': {
+        // 雷環 (Thunder Loop): Random sky lightning strikes on enemies that IMMEDIATELY strike a SECOND time with an expanding electric ring!
+        const strikes = 4 + w.level;
+        const inView = this.enemies.filter(
+          (e) =>
+            Math.abs(e.x - this.playerX) < this.canvas.width * 0.52 &&
+            Math.abs(e.y - this.playerY) < this.canvas.height * 0.52
+        );
+        const coords: { x: number; y: number }[] = [];
+        soundEngine.playLightning();
+        const rad1 = (78 + w.level * 9) * rangeMult;
+        for (let i = 0; i < strikes; i++) {
+          const chosen = inView.length > 0 ? inView[Math.floor(Math.random() * inView.length)] : null;
+          const tx = chosen ? chosen.x : this.playerX + (Math.random() - 0.5) * 440;
+          const ty = chosen ? chosen.y : this.playerY + (Math.random() - 0.5) * 340;
+          coords.push({ x: tx, y: ty });
+          this.fireSkyLightning(tx, ty, dmg, def.color, def.accentColor, rad1);
+        }
+        // Second consecutive strike (Thunder Loop double-strike!)
+        this.delayedVolleys.push({
+          timer: 0.19,
+          fn: () => {
+            soundEngine.playLightning();
+            const rad2 = rad1 * 1.25;
+            for (const c of coords) {
+              this.fireSkyLightning(c.x, c.y, Math.round(dmg * 0.9), def.accentColor, '#ffffff', rad2);
+              this.shockwaves.push({
+                x: c.x,
+                y: c.y,
+                radius: 10,
+                maxRadius: rad2,
+                color: def.color,
+                life: 0.28,
+                maxLife: 0.28,
+              });
+            }
+          },
+        });
         break;
       }
       case 'fire_zone': {
@@ -3421,6 +3785,51 @@ export class GameEngine {
         continue;
       }
 
+      if (p.kind === 'holy_flask') {
+        if (p.gravity) p.vy += p.gravity * dt;
+        if (p.spinSpeed && p.angle !== undefined) p.angle += p.spinSpeed * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.life <= 0) {
+          const ex = p.targetX ?? p.x;
+          const ey = p.targetY ?? p.y;
+          soundEngine.playHolySplash();
+          this.spawnBurst(ex, ey, p.accentColor, 10);
+          this.shockwaves.push({
+            x: ex,
+            y: ey,
+            radius: 10,
+            maxRadius: (p.leaveZone?.radius ?? 75) * 0.9,
+            color: p.color,
+            life: 0.28,
+            maxLife: 0.28,
+          });
+          if (p.leaveZone) {
+            this.groundZones.push({
+              x: ex,
+              y: ey,
+              radius: p.leaveZone.radius,
+              damage: p.damage,
+              color: p.leaveZone.color,
+              life: p.leaveZone.duration,
+              maxLife: p.leaveZone.duration,
+              tickTimer: 0.06,
+              slow: p.leaveZone.slow,
+              pullTowardPlayer: p.leaveZone.pullTowardPlayer,
+              pullSpeed: p.leaveZone.pullSpeed,
+              growRate: p.leaveZone.growRate,
+            });
+          }
+          continue;
+        }
+        alive.push(p);
+        continue;
+      }
+
+      if (p.hitExplodeCd && p.hitExplodeCd > 0) {
+        p.hitExplodeCd = Math.max(0, p.hitExplodeCd - dt);
+      }
+
       if (p.gravity) {
         p.vy += p.gravity * dt;
       }
@@ -3458,26 +3867,60 @@ export class GameEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
+      let didBounce = false;
       if (p.bounceScreen) {
-        let bounced = false;
         if (p.x < this.playerX - halfW && p.vx < 0) {
           p.vx = -p.vx;
-          bounced = true;
+          didBounce = true;
         } else if (p.x > this.playerX + halfW && p.vx > 0) {
           p.vx = -p.vx;
-          bounced = true;
+          didBounce = true;
         }
         if (p.y < this.playerY - halfH && p.vy < 0) {
           p.vy = -p.vy;
-          bounced = true;
+          didBounce = true;
         } else if (p.y > this.playerY + halfH && p.vy > 0) {
           p.vy = -p.vy;
-          bounced = true;
+          didBounce = true;
         }
-        if (bounced) {
-          p.hitIds.clear();
-          soundEngine.playBounce();
-          this.spawnBurst(p.x, p.y, p.accentColor, 5);
+      }
+      if (p.bounceObstacles) {
+        const chunks = this.getNearbyChunks(p.x, p.y);
+        let obsBounced = false;
+        for (const ch of chunks) {
+          for (const obs of ch.obstacles) {
+            if (
+              p.x + p.radius > obs.x &&
+              p.x - p.radius < obs.x + obs.w &&
+              p.y + p.radius > obs.y &&
+              p.y - p.radius < obs.y + obs.h
+            ) {
+              const penLeft = p.x + p.radius - obs.x;
+              const penRight = obs.x + obs.w - (p.x - p.radius);
+              const penTop = p.y + p.radius - obs.y;
+              const penBottom = obs.y + obs.h - (p.y - p.radius);
+              const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+              if (minPen === penLeft || minPen === penRight) {
+                p.vx = -p.vx;
+                p.x += minPen === penLeft ? -penLeft - 1 : penRight + 1;
+              } else {
+                p.vy = -p.vy;
+                p.y += minPen === penTop ? -penTop - 1 : penBottom + 1;
+              }
+              didBounce = true;
+              obsBounced = true;
+              break;
+            }
+          }
+          if (obsBounced) break;
+        }
+      }
+      if (didBounce) {
+        p.hitIds.clear();
+        soundEngine.playBounce();
+        this.spawnBurst(p.x, p.y, p.accentColor, 6);
+        if (p.explodeOnBounce) {
+          this.triggerExplosion(p.x, p.y, p.explodeRadius ?? 85, Math.round(p.damage * 0.8), p.color);
         }
       }
 
@@ -3490,7 +3933,7 @@ export class GameEngine {
       for (const e of this.enemies) {
         if (p.hitIds.has(e.id)) continue;
         let hit = false;
-        if (p.kind === 'whip' && p.width && p.height) {
+        if ((p.kind === 'whip' || p.kind === 'mana_wave') && p.width && p.height) {
           hit =
             Math.abs(e.x - p.x) <= p.width / 2 + e.radius &&
             Math.abs(e.y - p.y) <= p.height / 2 + e.radius;
@@ -3505,11 +3948,25 @@ export class GameEngine {
               ? p.vx >= 0
                 ? -0.08
                 : Math.PI + 0.08
+              : p.kind === 'mana_wave'
+              ? p.vx >= 0
+                ? 0
+                : Math.PI
               : Math.hypot(p.vx, p.vy) > 5
               ? Math.atan2(p.vy, p.vx)
               : Math.atan2(e.y - this.playerY, e.x - this.playerX);
           const kbSpd = p.knockback ? (p.knockback < 80 ? p.knockback * 6.5 : p.knockback) : undefined;
-          if (p.explodeRadius && p.kind !== 'tnt') {
+          if (p.explodeOnHit) {
+            this.damageEnemy(e, p.damage, p.color, {
+              hitAngle: strikeAng,
+              knockbackSpeed: kbSpd,
+              heavy: p.heavyHit,
+            });
+            if (!p.hitExplodeCd || p.hitExplodeCd <= 0) {
+              p.hitExplodeCd = 0.16;
+              this.triggerExplosion(p.x, p.y, p.explodeRadius ?? 85, Math.round(p.damage * 0.65), p.color);
+            }
+          } else if (p.explodeRadius && p.kind !== 'tnt') {
             this.triggerExplosion(p.x, p.y, p.explodeRadius, p.damage, p.color);
           } else {
             this.damageEnemy(e, p.damage, p.color, {
@@ -5347,7 +5804,7 @@ export class GameEngine {
       }
     }
 
-    // 2. Ground Burning / Frost / Poison Zones (Soft radial gradient + gentle rising bubbles/embers)
+    // 2. Ground Burning / Frost / Holy Water / La Borra Pools (Soft radial gradient + gentle rising bubbles)
     for (const z of this.groundZones) {
       ctx.save();
       const fade = Math.min(1, z.life / Math.max(0.2, z.maxLife * 0.35));
@@ -5355,19 +5812,28 @@ export class GameEngine {
       g.addColorStop(0, z.color);
       g.addColorStop(0.75, z.color);
       g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 0.28 * fade;
+      ctx.globalAlpha = (z.pullTowardPlayer ? 0.36 : 0.28) * fade;
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = 0.42 * fade;
-      ctx.strokeStyle = z.slow ? '#bef264' : '#fde68a';
-      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = (z.pullTowardPlayer ? 0.62 : 0.42) * fade;
+      ctx.strokeStyle = z.pullTowardPlayer ? '#fef08a' : z.slow ? '#bef264' : '#fde68a';
+      ctx.lineWidth = z.pullTowardPlayer ? 2.4 : 1.8;
       ctx.setLineDash([7, 6]);
       ctx.beginPath();
       ctx.arc(z.x, z.y, z.radius * 0.94, 0, Math.PI * 2);
       ctx.stroke();
+      if (z.pullTowardPlayer) {
+        ctx.globalAlpha = 0.42 * fade;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.radius * 0.58, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
 
       // 3 gentle floating bubbles/embers inside zone (slow, calming motion)
