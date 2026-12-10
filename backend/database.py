@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import secrets
 import sqlite3
 import threading
@@ -43,6 +44,18 @@ UPGRADE_CONFIG = {
     "xp_gain": {"max_level": 8, "base_cost": 120},
 }
 
+CHARACTER_IDS = [
+    "lin_dad",
+    "lin_salmon",
+    "lin_enyu",
+    "lin_mom",
+    "uncle_rourou",
+    "uncle_ashe",
+    "uncle_alin",
+    "uncle_jianda",
+    "uncle_lanzai",
+]
+
 SKIN_CONFIG = {
     "classic": {"cost": 0},
     "sakura": {"cost": 200},
@@ -52,6 +65,38 @@ SKIN_CONFIG = {
     "void": {"cost": 650},
     "golden": {"cost": 800},
 }
+
+COLLECTIBLE_SKIN_IDS = ["sakura", "crimson", "frost", "cyber", "void", "golden"]
+
+
+def _normalize_char_skins(
+    raw_char_skins: Optional[Dict[str, List[str]]],
+    legacy_unlocked_skins: Optional[List[str]],
+    equipped_skins: Optional[Dict[str, str]],
+) -> Dict[str, List[str]]:
+    result: Dict[str, List[str]] = {}
+    had_existing_map = bool(raw_char_skins)
+    for cid in CHARACTER_IDS:
+        existing = list((raw_char_skins or {}).get(cid, []))
+        cleaned = [s for s in existing if s in SKIN_CONFIG]
+        if "classic" not in cleaned:
+            cleaned.insert(0, "classic")
+        result[cid] = cleaned
+
+    # Safe one-time migration from legacy global unlocked_skins so no player loses skins
+    if not had_existing_map and legacy_unlocked_skins:
+        legacy_non_classic = [s for s in legacy_unlocked_skins if s in SKIN_CONFIG and s != "classic"]
+        if legacy_non_classic:
+            for s in legacy_non_classic:
+                if s not in result["lin_salmon"]:
+                    result["lin_salmon"].append(s)
+
+    # Always ensure any currently equipped skin is marked unlocked for that character
+    for cid, sid in (equipped_skins or {}).items():
+        if cid in result and sid in SKIN_CONFIG and sid not in result[cid]:
+            result[cid].append(sid)
+
+    return result
 
 
 def _get_gcs_blob():
@@ -127,6 +172,7 @@ def init_db() -> None:
                 discovered_weapons TEXT NOT NULL DEFAULT '[]',
                 stage_clears TEXT NOT NULL DEFAULT '{}',
                 unlocked_skins TEXT NOT NULL DEFAULT '["classic"]',
+                unlocked_char_skins TEXT NOT NULL DEFAULT '{}',
                 equipped_skins TEXT NOT NULL DEFAULT '{}',
                 total_kills INTEGER NOT NULL DEFAULT 0,
                 total_runs INTEGER NOT NULL DEFAULT 0,
@@ -167,6 +213,8 @@ def init_db() -> None:
             cur.execute("ALTER TABLE player_saves ADD COLUMN stage_clears TEXT NOT NULL DEFAULT '{}'")
         if "unlocked_skins" not in ps_cols:
             cur.execute("ALTER TABLE player_saves ADD COLUMN unlocked_skins TEXT NOT NULL DEFAULT '[\"classic\"]'")
+        if "unlocked_char_skins" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN unlocked_char_skins TEXT NOT NULL DEFAULT '{}'")
         if "equipped_skins" not in ps_cols:
             cur.execute("ALTER TABLE player_saves ADD COLUMN equipped_skins TEXT NOT NULL DEFAULT '{}'")
 
@@ -304,6 +352,8 @@ def get_player_profile(user_id: int) -> Dict[str, Any]:
             if "classic" not in unlocked_skins:
                 unlocked_skins.insert(0, "classic")
             equipped_skins = json.loads(save["equipped_skins"] or "{}")
+            raw_char_skins = json.loads(save["unlocked_char_skins"] or "{}")
+            unlocked_char_skins = _normalize_char_skins(raw_char_skins, unlocked_skins, equipped_skins)
 
             return {
                 "username": u["username"],
@@ -311,6 +361,7 @@ def get_player_profile(user_id: int) -> Dict[str, Any]:
                 "unlocked_stages": unlocked_stages,
                 "stage_clears": stage_clears,
                 "unlocked_skins": unlocked_skins,
+                "unlocked_char_skins": unlocked_char_skins,
                 "equipped_skins": equipped_skins,
                 "upgrades": upgrades,
                 "discovered_weapons": json.loads(save["discovered_weapons"]),
@@ -357,7 +408,9 @@ def buy_upgrade(user_id: int, upgrade_key: str) -> Dict[str, Any]:
         return get_player_profile(user_id)
 
 
-def unlock_skin(user_id: int, skin_id: str) -> Dict[str, Any]:
+def unlock_skin(user_id: int, character_id: str, skin_id: str) -> Dict[str, Any]:
+    if character_id not in CHARACTER_IDS:
+        raise ValueError("未知的角色")
     if skin_id not in SKIN_CONFIG:
         raise ValueError("未知的造型項目")
     cost = SKIN_CONFIG[skin_id]["cost"]
@@ -365,19 +418,26 @@ def unlock_skin(user_id: int, skin_id: str) -> Dict[str, Any]:
         conn = get_conn()
         cur = conn.cursor()
         try:
-            cur.execute("SELECT gold, unlocked_skins FROM player_saves WHERE user_id = ?", (user_id,))
+            cur.execute(
+                "SELECT gold, unlocked_skins, unlocked_char_skins, equipped_skins FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
             row = cur.fetchone()
-            unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
-            if skin_id in unlocked:
-                raise ValueError("已擁有此造型")
+            legacy_unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
+            equipped = json.loads(row["equipped_skins"] or "{}")
+            char_skins = _normalize_char_skins(
+                json.loads(row["unlocked_char_skins"] or "{}"), legacy_unlocked, equipped
+            )
+            if skin_id in char_skins[character_id]:
+                raise ValueError("此角色已擁有此專屬造型")
             if row["gold"] < cost:
                 raise ValueError("金錢不足")
-            unlocked.append(skin_id)
+            char_skins[character_id].append(skin_id)
             new_gold = row["gold"] - cost
             now = datetime.now(timezone.utc).isoformat()
             cur.execute(
-                "UPDATE player_saves SET gold = ?, unlocked_skins = ?, updated_at = ? WHERE user_id = ?",
-                (new_gold, json.dumps(unlocked), now, user_id),
+                "UPDATE player_saves SET gold = ?, unlocked_char_skins = ?, updated_at = ? WHERE user_id = ?",
+                (new_gold, json.dumps(char_skins), now, user_id),
             )
             conn.commit()
         finally:
@@ -387,23 +447,31 @@ def unlock_skin(user_id: int, skin_id: str) -> Dict[str, Any]:
 
 
 def equip_skin(user_id: int, character_id: str, skin_id: str) -> Dict[str, Any]:
+    if character_id not in CHARACTER_IDS:
+        raise ValueError("未知的角色")
     if skin_id not in SKIN_CONFIG:
         raise ValueError("未知的造型項目")
     with _db_lock:
         conn = get_conn()
         cur = conn.cursor()
         try:
-            cur.execute("SELECT unlocked_skins, equipped_skins FROM player_saves WHERE user_id = ?", (user_id,))
+            cur.execute(
+                "SELECT unlocked_skins, unlocked_char_skins, equipped_skins FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
             row = cur.fetchone()
-            unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
-            if skin_id != "classic" and skin_id not in unlocked:
-                raise ValueError("尚未解鎖此造型")
+            legacy_unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
             equipped = json.loads(row["equipped_skins"] or "{}")
+            char_skins = _normalize_char_skins(
+                json.loads(row["unlocked_char_skins"] or "{}"), legacy_unlocked, equipped
+            )
+            if skin_id != "classic" and skin_id not in char_skins[character_id]:
+                raise ValueError("此角色尚未解鎖此專屬造型")
             equipped[character_id] = skin_id
             now = datetime.now(timezone.utc).isoformat()
             cur.execute(
-                "UPDATE player_saves SET equipped_skins = ?, updated_at = ? WHERE user_id = ?",
-                (json.dumps(equipped), now, user_id),
+                "UPDATE player_saves SET equipped_skins = ?, unlocked_char_skins = ?, updated_at = ? WHERE user_id = ?",
+                (json.dumps(equipped), json.dumps(char_skins), now, user_id),
             )
             conn.commit()
         finally:
@@ -427,6 +495,7 @@ def finish_run(
 ) -> Dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     tier = max(1, min(5, int(difficulty_tier)))
+    awarded_skin: Optional[Dict[str, Any]] = None
     with _db_lock:
         conn = get_conn()
         cur = conn.cursor()
@@ -434,6 +503,7 @@ def finish_run(
             cur.execute(
                 """
                 SELECT gold, unlocked_stages, stage_clears, unlocked_skins,
+                       unlocked_char_skins, equipped_skins,
                        discovered_weapons, total_kills, total_runs, dino_kills
                 FROM player_saves WHERE user_id = ?
                 """,
@@ -446,6 +516,10 @@ def finish_run(
             unlocked_skins = json.loads(row["unlocked_skins"] or '["classic"]')
             if "classic" not in unlocked_skins:
                 unlocked_skins.insert(0, "classic")
+            equipped_skins = json.loads(row["equipped_skins"] or "{}")
+            char_skins = _normalize_char_skins(
+                json.loads(row["unlocked_char_skins"] or "{}"), unlocked_skins, equipped_skins
+            )
 
             if cleared:
                 if stage_id < 3:
@@ -453,13 +527,45 @@ def finish_run(
                 prev_best = int(stage_clears.get(str(stage_id), 0))
                 if tier > prev_best:
                     stage_clears[str(stage_id)] = tier
-                # Free milestone cosmetic skin: clearing Hard (tier >= 2) unlocks Void skin!
-                if tier >= 2 and "void" not in unlocked_skins:
-                    unlocked_skins.append("void")
 
-            # Free milestone cosmetic skin: slaying a Dinosaur unlocks Golden Legend skin!
-            if killed_dino and "golden" not in unlocked_skins:
-                unlocked_skins.append("golden")
+                # Every stage clear randomly awards 1 locked per-character exclusive skin!
+                # 68% chance to pick from the characters used in this run (main or AI partner) if they have locked skins,
+                # 32% chance (or fallback) to pick from any character with locked skins!
+                active_chars = [c for c in (character_id, partner_id) if c in char_skins]
+                active_locked = [
+                    (cid, sid)
+                    for cid in active_chars
+                    for sid in COLLECTIBLE_SKIN_IDS
+                    if sid not in char_skins[cid]
+                ]
+                all_locked = [
+                    (cid, sid)
+                    for cid in CHARACTER_IDS
+                    for sid in COLLECTIBLE_SKIN_IDS
+                    if sid not in char_skins[cid]
+                ]
+                if all_locked:
+                    if active_locked and (len(active_locked) == len(all_locked) or random.random() < 0.68):
+                        won_cid, won_sid = random.choice(active_locked)
+                    else:
+                        won_cid, won_sid = random.choice(all_locked)
+                    char_skins[won_cid].append(won_sid)
+                    awarded_skin = {
+                        "character_id": won_cid,
+                        "skin_id": won_sid,
+                        "already_all_owned": False,
+                        "bonus_gold": 0,
+                    }
+                else:
+                    # All 54 character-exclusive skins already collected -> bonus gold jackpot!
+                    bonus_gold = 300
+                    new_gold += bonus_gold
+                    awarded_skin = {
+                        "character_id": character_id if character_id in CHARACTER_IDS else "lin_salmon",
+                        "skin_id": "classic",
+                        "already_all_owned": True,
+                        "bonus_gold": bonus_gold,
+                    }
 
             weapons_set = set(json.loads(row["discovered_weapons"]))
             weapons_set.update(discovered_weapons)
@@ -468,7 +574,8 @@ def finish_run(
                 """
                 UPDATE player_saves
                 SET gold = ?, unlocked_stages = ?, stage_clears = ?, unlocked_skins = ?,
-                    discovered_weapons = ?, total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
+                    unlocked_char_skins = ?, discovered_weapons = ?,
+                    total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
                 WHERE user_id = ?
                 """,
                 (
@@ -476,6 +583,7 @@ def finish_run(
                     json.dumps(sorted(list(unlocked))),
                     json.dumps(stage_clears),
                     json.dumps(unlocked_skins),
+                    json.dumps(char_skins),
                     json.dumps(sorted(list(weapons_set))),
                     row["total_kills"] + max(0, kills),
                     row["total_runs"] + 1,
@@ -509,7 +617,9 @@ def finish_run(
         finally:
             conn.close()
         _sync_db_to_gcs()
-        return get_player_profile(user_id)
+        profile = get_player_profile(user_id)
+        profile["awarded_skin"] = awarded_skin
+        return profile
 
 
 def save_mid_run(user_id: int, state: Dict[str, Any]) -> Dict[str, Any]:

@@ -4,13 +4,18 @@ import { soundEngine } from '../game/audio';
 import {
   CHARACTER_LIST,
   CHARACTERS,
+  COLLECTIBLE_SKIN_IDS,
+  countCollectedExclusiveSkins,
   DIFFICULTIES,
+  getCharacterSkinName,
+  getCharUnlockedSkins,
   getDifficultyDef,
   getPairSynergy,
   MAP_LAYOUTS,
   SKIN_LIST,
   SKINS,
   STAGES,
+  TOTAL_COLLECTIBLE_SKINS,
 } from '../game/data';
 import { CharacterId, DifficultyTier, MapLayoutChoice, PlayerProfile, SkinId } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
@@ -61,8 +66,9 @@ export const LobbyScreen: React.FC<Props> = ({
   const [wardrobeMsg, setWardrobeMsg] = useState<string | null>(null);
 
   const stageClears = profile.stage_clears ?? {};
-  const unlockedSkins: SkinId[] = profile.unlocked_skins?.length ? profile.unlocked_skins : ['classic'];
   const equippedSkins = profile.equipped_skins ?? {};
+  const totalCollectedSkins = countCollectedExclusiveSkins(profile.unlocked_char_skins);
+  const wardrobeUnlockedSkins = getCharUnlockedSkins(profile.unlocked_char_skins, wardrobeChar);
 
   const getMaxUnlockedDiff = (stageId: number): DifficultyTier => {
     const cleared = stageClears[String(stageId)] ?? 0;
@@ -90,14 +96,16 @@ export const LobbyScreen: React.FC<Props> = ({
     }
   };
 
-  const handleUnlockSkin = async (skinId: SkinId) => {
+  const handleUnlockSkin = async (charId: CharacterId, skinId: SkinId) => {
     if (wardrobeBusy) return;
     setWardrobeBusy(true);
     setWardrobeMsg(null);
     try {
-      const updated = await unlockSkin(skinId);
+      const updated = await unlockSkin(charId, skinId);
       onProfileUpdate(updated);
-      setWardrobeMsg(`🎉 已解鎖外觀造型【${SKINS[skinId].name}】！可立即幫任意角色換裝！`);
+      setWardrobeMsg(
+        `🎉 已解鎖 ${CHARACTERS[charId].name} 專屬造型【${getCharacterSkinName(charId, skinId)}】！`
+      );
     } catch (e) {
       setWardrobeMsg(e instanceof Error ? e.message : '解鎖造型失敗');
     } finally {
@@ -112,7 +120,9 @@ export const LobbyScreen: React.FC<Props> = ({
     try {
       const updated = await equipSkin(charId, skinId);
       onProfileUpdate(updated);
-      setWardrobeMsg(`✨ ${CHARACTERS[charId].name} 已換上【${SKINS[skinId].name}】（純外觀造型）！`);
+      setWardrobeMsg(
+        `✨ ${CHARACTERS[charId].name} 已換上專屬造型【${getCharacterSkinName(charId, skinId)}】（純外觀）！`
+      );
     } catch (e) {
       setWardrobeMsg(e instanceof Error ? e.message : '更換造型失敗');
     } finally {
@@ -168,7 +178,7 @@ export const LobbyScreen: React.FC<Props> = ({
           <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold} G</div>
           <div style={{ color: '#4ade80', fontSize: 13 }}>擊殺：{profile.total_kills}</div>
           <div style={{ color: '#f472b6', fontSize: 13 }}>
-            🎨 造型：{unlockedSkins.length}/{SKIN_LIST.length}
+            🎨 專屬造型：{totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS}
           </div>
           {profile.dino_kills > 0 && (
             <div style={{ color: '#f87171', fontSize: 13 }}>🦖 屠龍：{profile.dino_kills}</div>
@@ -205,7 +215,7 @@ export const LobbyScreen: React.FC<Props> = ({
           className={`mc-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('skins')}
         >
-          🎨 造型衣櫥 ({unlockedSkins.length}/{SKIN_LIST.length})
+          🎨 專屬造型衣櫥 ({totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS})
         </button>
         <button
           className={`mc-btn ${tab === 'shop' ? 'mc-btn-gold' : ''}`}
@@ -291,7 +301,9 @@ export const LobbyScreen: React.FC<Props> = ({
                             {c.name}
                           </span>
                           <span style={{ fontSize: 11, color: '#cbd5e1' }}>
-                            {charSkin !== 'classic' ? `${SKINS[charSkin].icon} ${SKINS[charSkin].name}` : c.title}
+                            {charSkin !== 'classic'
+                              ? `${SKINS[charSkin].icon} ${getCharacterSkinName(c.id, charSkin)}`
+                              : c.title}
                           </span>
                         </div>
                         <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>{c.personality}</div>
@@ -615,7 +627,7 @@ export const LobbyScreen: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Cosmetic Character Skin Wardrobe (Zero Stat Bonuses!) */}
+        {/* Per-Character Exclusive Cosmetic Skin Wardrobe (Zero Stat Bonuses!) */}
         {tab === 'skins' && (
           <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div
@@ -633,10 +645,12 @@ export const LobbyScreen: React.FC<Props> = ({
             >
               <div>
                 <div style={{ fontWeight: 900, fontSize: 17, color: '#fbcfe8' }}>
-                  🎨 角色造型衣櫥（已蒐集 {unlockedSkins.length} / {SKIN_LIST.length} 套）
+                  🎨 角色專屬造型衣櫥（總蒐集 {totalCollectedSkins} / {TOTAL_COLLECTIBLE_SKINS} 套）
                 </div>
                 <div style={{ fontSize: 12.5, color: '#e2e8f0', marginTop: 3 }}>
-                  ✨ <strong>純外觀造型・不附加任何戰鬥能力</strong>！解鎖一次後，全體 9 位角色（主控與 AI 夥伴）都可自由換裝，含專屬配色與頭飾光環！
+                  ✨ <strong>每個角色各自擁有專屬造型・完全不附加任何戰鬥能力</strong>！
+                  <strong style={{ color: '#fde047' }}> 每次通關（撐過 10 分鐘）必隨機免費掉落 1 套未擁有的角色專屬造型</strong>
+                  （高機率優先開出本局上場的主控或 AI 夥伴！），也可用金幣直接蒐集！
                 </div>
               </div>
               <div style={{ color: '#facc15', fontWeight: 900, fontSize: 16 }}>🪙 目前金幣：{profile.gold} G</div>
@@ -658,15 +672,18 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             )}
 
-            {/* Character selector strip */}
+            {/* Character selector strip with individual X/6 progress */}
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fde047', marginBottom: 8 }}>
-                步驟 1：選擇要換裝的角色
+                步驟 1：選擇要查看或換裝的角色（每位角色各有 {COLLECTIBLE_SKIN_IDS.length} 套專屬可蒐集造型）
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {CHARACTER_LIST.map((c) => {
                   const isSel = wardrobeChar === c.id;
                   const cSkin: SkinId = equippedSkins[c.id] ?? 'classic';
+                  const cOwnedCount = getCharUnlockedSkins(profile.unlocked_char_skins, c.id).filter(
+                    (s) => s !== 'classic'
+                  ).length;
                   return (
                     <div
                       key={c.id}
@@ -684,9 +701,23 @@ export const LobbyScreen: React.FC<Props> = ({
                     >
                       <PixelPortrait kind="character" id={c.id} skinId={cSkin} size={36} />
                       <div>
-                        <div style={{ fontWeight: 900, fontSize: 13, color: c.primaryColor }}>{c.name}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontWeight: 900, fontSize: 13, color: c.primaryColor }}>{c.name}</span>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 900,
+                              color: cOwnedCount === COLLECTIBLE_SKIN_IDS.length ? '#4ade80' : '#f472b6',
+                              background: 'rgba(15,23,42,0.75)',
+                              padding: '0 4px',
+                              border: '1px solid #334155',
+                            }}
+                          >
+                            {cOwnedCount}/{COLLECTIBLE_SKIN_IDS.length}
+                          </span>
+                        </div>
                         <div style={{ fontSize: 10.5, color: '#cbd5e1' }}>
-                          {SKINS[cSkin].icon} {SKINS[cSkin].name}
+                          {SKINS[cSkin].icon} {getCharacterSkinName(c.id, cSkin)}
                         </div>
                       </div>
                     </div>
@@ -721,28 +752,30 @@ export const LobbyScreen: React.FC<Props> = ({
                 <div style={{ fontSize: 18, fontWeight: 900, color: CHARACTERS[wardrobeChar].primaryColor }}>
                   {CHARACTERS[wardrobeChar].name} — 目前穿搭：{SKINS[wardrobeEquippedSkin].icon}{' '}
                   <span style={{ color: SKINS[wardrobeEquippedSkin].accent }}>
-                    {SKINS[wardrobeEquippedSkin].name}
+                    {getCharacterSkinName(wardrobeChar, wardrobeEquippedSkin)}
                   </span>
                 </div>
                 <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 6 }}>
                   {SKINS[wardrobeEquippedSkin].description}
                 </div>
                 <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 6 }}>
-                  ※ 外觀造型僅改變角色服飾色彩、靈氣與專屬頭飾，完全不影響血量、攻擊、防禦或移速。
+                  ※ 每個角色的造型為獨立專屬收藏，僅改變角色服飾色彩、靈氣與專屬頭飾，完全不影響血量、攻擊、防禦或移速。
                 </div>
               </div>
             </div>
 
-            {/* 7 Skins Collection Grid */}
+            {/* 7 Exclusive Skins for Selected Character */}
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 900, color: '#38bdf8', marginBottom: 8 }}>
-                步驟 2：蒐集並幫「{CHARACTERS[wardrobeChar].name}」套用造型
+                步驟 2：「{CHARACTERS[wardrobeChar].name}」專屬造型收藏（已擁有{' '}
+                {wardrobeUnlockedSkins.filter((s) => s !== 'classic').length} / {COLLECTIBLE_SKIN_IDS.length}）
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
                 {SKIN_LIST.map((skin) => {
-                  const owned = unlockedSkins.includes(skin.id);
+                  const owned = wardrobeUnlockedSkins.includes(skin.id);
                   const equipped = wardrobeEquippedSkin === skin.id;
                   const canAfford = profile.gold >= skin.cost;
+                  const exclusiveName = getCharacterSkinName(wardrobeChar, skin.id);
                   return (
                     <div
                       key={skin.id}
@@ -771,14 +804,17 @@ export const LobbyScreen: React.FC<Props> = ({
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 900, fontSize: 15, color: skin.accent }}>
-                            {skin.icon} {skin.name}
+                            {skin.icon} {exclusiveName}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 1 }}>
+                            {CHARACTERS[wardrobeChar].name}專屬・{skin.name}主題
                           </div>
                           <div style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 3, lineHeight: 1.4 }}>
                             {skin.description}
                           </div>
                           {skin.unlockHint && !owned && (
                             <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 4, fontWeight: 800 }}>
-                              🏆 {skin.unlockHint}
+                              🎁 {skin.unlockHint}
                             </div>
                           )}
                         </div>
@@ -796,16 +832,16 @@ export const LobbyScreen: React.FC<Props> = ({
                             style={{ width: '100%', fontSize: 13 }}
                             onClick={() => handleEquipSkin(wardrobeChar, skin.id)}
                           >
-                            👕 裝備給 {CHARACTERS[wardrobeChar].name}
+                            👕 換上「{exclusiveName}」
                           </button>
                         ) : (
                           <button
                             className={`mc-btn ${canAfford ? 'mc-btn-gold' : ''}`}
                             disabled={wardrobeBusy || !canAfford}
                             style={{ width: '100%', fontSize: 13, opacity: canAfford ? 1 : 0.6 }}
-                            onClick={() => handleUnlockSkin(skin.id)}
+                            onClick={() => handleUnlockSkin(wardrobeChar, skin.id)}
                           >
-                            {canAfford ? `🪙 ${skin.cost} G 解鎖造型` : `🔒 需要 ${skin.cost} G`}
+                            {canAfford ? `🪙 ${skin.cost} G 直接解鎖` : `🎁 通關隨機掉 / ${skin.cost} G`}
                           </button>
                         )}
                       </div>

@@ -86,7 +86,7 @@ def buy_upgrade(req: UpgradeBuyRequest, user=Depends(get_current_user)):
 @app.post("/api/skins/unlock")
 def unlock_skin(req: SkinUnlockRequest, user=Depends(get_current_user)):
     try:
-        return database.unlock_skin(user["user_id"], req.skin_id)
+        return database.unlock_skin(user["user_id"], req.character_id, req.skin_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

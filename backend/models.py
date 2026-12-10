@@ -25,6 +25,7 @@ class RunFinishRequest(BaseModel):
 
 
 class SkinUnlockRequest(BaseModel):
+    character_id: str
     skin_id: str
 
 

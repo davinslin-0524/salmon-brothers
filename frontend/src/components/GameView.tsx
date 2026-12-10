@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { finishRun, saveMidRun } from '../api';
+import { equipSkin, finishRun, saveMidRun } from '../api';
 import { soundEngine } from '../game/audio';
 import {
   canFuseWeapons,
@@ -7,16 +7,19 @@ import {
   DEVIL_PACTS,
   ELEMENT_SETS,
   findSuperFusionResult,
+  getCharacterSkinName,
   getDifficultyDef,
   ITEMS,
   MAX_BASE_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
+  SKINS,
   STAGE_DURATION_SECONDS,
   STAGES,
   WEAPONS,
 } from '../game/data';
 import { GameEngine } from '../game/engine';
 import {
+  AwardedSkinDrop,
   CharacterId,
   DifficultyTier,
   HudSnapshot,
@@ -71,6 +74,9 @@ export const GameView: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [clearSkinDrop, setClearSkinDrop] = useState<AwardedSkinDrop | null>(null);
+  const [finishedProfile, setFinishedProfile] = useState<PlayerProfile | null>(null);
+  const [equippingDrop, setEquippingDrop] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -190,9 +196,27 @@ export const GameView: React.FC<Props> = ({
         killed_dino: hud.dinoKilled,
         discovered_weapons: hud.discoveredWeapons,
       });
+      if (updated.awarded_skin) {
+        soundEngine.playBossChest();
+        setFinishedProfile(updated);
+        setClearSkinDrop(updated.awarded_skin);
+        setCommitting(false);
+        return;
+      }
       onExitToLobby(updated);
     } catch {
       onExitToLobby();
+    }
+  };
+
+  const handleEquipAwardedSkinAndExit = async () => {
+    if (!clearSkinDrop || equippingDrop) return;
+    setEquippingDrop(true);
+    try {
+      const updated = await equipSkin(clearSkinDrop.character_id, clearSkinDrop.skin_id);
+      onExitToLobby(updated);
+    } catch {
+      onExitToLobby(finishedProfile ?? undefined);
     }
   };
 
@@ -1459,7 +1483,7 @@ export const GameView: React.FC<Props> = ({
           )}
 
           {/* Game Over / Stage Clear Summary Modal */}
-          {hud.gameOver && (
+          {hud.gameOver && !clearSkinDrop && (
             <div
               style={{
                 position: 'absolute',
@@ -1518,15 +1542,19 @@ export const GameView: React.FC<Props> = ({
                   </div>
                 )}
 
-                {hud.stageCleared && hud.difficultyTier >= 2 && !(profile.unlocked_skins ?? []).includes('void') && (
-                  <div style={{ color: '#c084fc', fontSize: 12.5, marginBottom: 8, fontWeight: 900 }}>
-                    🎨 里程碑獎勵：免費解鎖【🌌 虛空星辰】角色造型！
-                  </div>
-                )}
-
-                {hud.dinoKilled && !(profile.unlocked_skins ?? []).includes('golden') && (
-                  <div style={{ color: '#facc15', fontSize: 12.5, marginBottom: 10, fontWeight: 900 }}>
-                    👑 屠龍里程碑獎勵：免費解鎖【👑 黃金屠龍皇】角色造型！
+                {hud.stageCleared && (
+                  <div
+                    style={{
+                      color: '#fbcfe8',
+                      background: 'rgba(131, 24, 67, 0.45)',
+                      border: '1px solid #f472b6',
+                      padding: '7px 10px',
+                      fontSize: 12.5,
+                      marginBottom: 12,
+                      fontWeight: 900,
+                    }}
+                  >
+                    🎁 通關專屬驚喜：將隨機送出 1 套角色專屬外觀造型（純外觀・不加能力）！
                   </div>
                 )}
 
@@ -1536,8 +1564,130 @@ export const GameView: React.FC<Props> = ({
                   disabled={committing}
                   onClick={handleFinishCommit}
                 >
-                  {committing ? '寫入存檔中...' : '🪙 收下金錢並返回大廳升級'}
+                  {committing
+                    ? '寫入存檔與開箱中...'
+                    : hud.stageCleared
+                    ? '🎁 收下金錢並抽通關專屬造型！'
+                    : '🪙 收下金錢並返回大廳升級'}
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* Random Exclusive Character Skin Celebration Modal (Shown immediately on Stage Clear!) */}
+          {clearSkinDrop && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(0,0,0,0.86)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 14,
+                zIndex: 40,
+              }}
+            >
+              <div
+                className="mc-panel"
+                style={{
+                  width: 430,
+                  maxWidth: '94vw',
+                  padding: 24,
+                  textAlign: 'center',
+                  borderColor: SKINS[clearSkinDrop.skin_id].accent,
+                  background: 'linear-gradient(180deg, #1d1b36 0%, #161b26 100%)',
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 900, color: '#f472b6', letterSpacing: 1 }}>
+                  ✨ 通關隨機驚喜寶箱 ✨
+                </div>
+                {clearSkinDrop.already_all_owned ? (
+                  <>
+                    <h2 style={{ margin: '8px 0 6px', fontSize: 23, color: '#facc15' }}>
+                      👑 全角色 54 套專屬造型已全數蒐集！
+                    </h2>
+                    <div style={{ fontSize: 13.5, color: '#e2e8f0', marginBottom: 18 }}>
+                      你已經集滿全部 9 位角色的專屬造型，額外獲得 <strong style={{ color: '#facc15' }}>+{clearSkinDrop.bonus_gold ?? 300} G</strong> 傳奇收藏家賞金！
+                    </div>
+                    <button
+                      className="mc-btn mc-btn-gold"
+                      style={{ width: '100%', fontSize: 16, padding: '12px 18px' }}
+                      onClick={() => onExitToLobby(finishedProfile ?? undefined)}
+                    >
+                      🏆 返回大廳
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2 style={{ margin: '6px 0 4px', fontSize: 22, color: '#fde047' }}>
+                      🎁 獲得角色專屬造型！
+                    </h2>
+                    <div
+                      style={{
+                        margin: '14px auto',
+                        width: 136,
+                        height: 136,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background:
+                          'radial-gradient(circle, rgba(255,255,255,0.16) 0%, rgba(15,23,42,0.85) 72%)',
+                        border: `3px solid ${SKINS[clearSkinDrop.skin_id].accent}`,
+                      }}
+                    >
+                      <PixelPortrait
+                        kind="character"
+                        id={clearSkinDrop.character_id}
+                        skinId={clearSkinDrop.skin_id}
+                        size={112}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 19,
+                        fontWeight: 900,
+                        color: SKINS[clearSkinDrop.skin_id].accent,
+                      }}
+                    >
+                      {SKINS[clearSkinDrop.skin_id].icon}{' '}
+                      {getCharacterSkinName(clearSkinDrop.character_id, clearSkinDrop.skin_id)}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: 800,
+                        color: CHARACTERS[clearSkinDrop.character_id].primaryColor,
+                        marginTop: 4,
+                      }}
+                    >
+                      【{CHARACTERS[clearSkinDrop.character_id].name}】專屬外觀
+                    </div>
+                    <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6, marginBottom: 16 }}>
+                      {SKINS[clearSkinDrop.skin_id].description}（純外觀造型・不附加能力）
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <button
+                        className="mc-btn mc-btn-green"
+                        style={{ width: '100%', fontSize: 15, padding: '11px 16px' }}
+                        disabled={equippingDrop}
+                        onClick={handleEquipAwardedSkinAndExit}
+                      >
+                        {equippingDrop
+                          ? '換裝中...'
+                          : `✨ 立即幫 ${CHARACTERS[clearSkinDrop.character_id].name} 換上並返回大廳`}
+                      </button>
+                      <button
+                        className="mc-btn mc-btn-cyan"
+                        style={{ width: '100%', fontSize: 14, padding: '9px 16px' }}
+                        disabled={equippingDrop}
+                        onClick={() => onExitToLobby(finishedProfile ?? undefined)}
+                      >
+                        🎒 收進專屬衣櫥並返回大廳
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}

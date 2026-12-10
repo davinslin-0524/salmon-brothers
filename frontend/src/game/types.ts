@@ -111,13 +111,22 @@ export interface RunRecord {
   created_at: string;
 }
 
+export interface AwardedSkinDrop {
+  character_id: CharacterId;
+  skin_id: SkinId;
+  already_all_owned?: boolean;
+  bonus_gold?: number;
+}
+
 export interface PlayerProfile {
   username: string;
   gold: number;
   unlocked_stages: number[];
   stage_clears?: Record<string, number>;
   unlocked_skins?: SkinId[];
+  unlocked_char_skins?: Record<string, SkinId[]>;
   equipped_skins?: Record<string, SkinId>;
+  awarded_skin?: AwardedSkinDrop | null;
   upgrades: PlayerUpgrades;
   discovered_weapons: WeaponId[];
   total_kills: number;

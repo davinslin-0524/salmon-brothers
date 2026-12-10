@@ -1,5 +1,6 @@
-import { SKINS } from './game/data';
+import { CHARACTER_LIST, COLLECTIBLE_SKIN_IDS, SKINS } from './game/data';
 import {
+  AwardedSkinDrop,
   CharacterId,
   PlayerProfile,
   PlayerUpgrades,
@@ -144,6 +145,14 @@ async function requestWithFallback<T>(
   }
 }
 
+function buildDefaultCharSkins(): Record<string, SkinId[]> {
+  const map: Record<string, SkinId[]> = {};
+  for (const c of CHARACTER_LIST) {
+    map[c.id] = ['classic'];
+  }
+  return map;
+}
+
 export async function registerUser(
   username: string,
   password: string
@@ -162,6 +171,7 @@ export async function registerUser(
         unlocked_stages: [1],
         stage_clears: {},
         unlocked_skins: ['classic'],
+        unlocked_char_skins: buildDefaultCharSkins(),
         equipped_skins: {},
         upgrades: { ...DEFAULT_UPGRADES },
         discovered_weapons: [],
@@ -191,6 +201,26 @@ function normalizeLocalProfile(p: PlayerProfile): PlayerProfile {
   if (!p.unlocked_skins || !Array.isArray(p.unlocked_skins)) p.unlocked_skins = ['classic'];
   if (!p.unlocked_skins.includes('classic')) p.unlocked_skins.unshift('classic');
   if (!p.equipped_skins) p.equipped_skins = {};
+
+  const hadCharMap = Boolean(p.unlocked_char_skins && Object.keys(p.unlocked_char_skins).length > 0);
+  if (!p.unlocked_char_skins) p.unlocked_char_skins = {};
+  for (const c of CHARACTER_LIST) {
+    const existing = Array.isArray(p.unlocked_char_skins[c.id]) ? [...p.unlocked_char_skins[c.id]] : [];
+    if (!existing.includes('classic')) existing.unshift('classic');
+    p.unlocked_char_skins[c.id] = existing;
+  }
+  if (!hadCharMap) {
+    for (const s of p.unlocked_skins) {
+      if (s !== 'classic' && !p.unlocked_char_skins['lin_salmon'].includes(s)) {
+        p.unlocked_char_skins['lin_salmon'].push(s);
+      }
+    }
+  }
+  for (const [cid, sid] of Object.entries(p.equipped_skins)) {
+    if (p.unlocked_char_skins[cid] && !p.unlocked_char_skins[cid].includes(sid)) {
+      p.unlocked_char_skins[cid].push(sid);
+    }
+  }
   return p;
 }
 
@@ -243,20 +273,24 @@ export async function buyUpgrade(upgradeKey: UpgradeKey): Promise<PlayerProfile>
   );
 }
 
-export async function unlockSkin(skinId: SkinId): Promise<PlayerProfile> {
+export async function unlockSkin(characterId: CharacterId, skinId: SkinId): Promise<PlayerProfile> {
   return requestWithFallback<PlayerProfile>(
     '/api/skins/unlock',
-    { method: 'POST', body: JSON.stringify({ skin_id: skinId }) },
+    { method: 'POST', body: JSON.stringify({ character_id: characterId, skin_id: skinId }) },
     () => {
       const db = loadLocalDb();
       const entry = getLocalCurrentUser(db);
       const p = normalizeLocalProfile(entry.profile);
       const def = SKINS[skinId];
       if (!def) throw new Error('未知的造型項目');
-      if (p.unlocked_skins!.includes(skinId)) throw new Error('已擁有此造型');
+      const charList = p.unlocked_char_skins![characterId] ?? ['classic'];
+      if (charList.includes(skinId)) throw new Error('此角色已擁有此專屬造型');
       if (p.gold < def.cost) throw new Error('金錢不足');
       p.gold -= def.cost;
-      p.unlocked_skins = [...p.unlocked_skins!, skinId];
+      p.unlocked_char_skins = {
+        ...p.unlocked_char_skins!,
+        [characterId]: [...charList, skinId],
+      };
       saveLocalDb(db);
       return { ...p };
     }
@@ -271,8 +305,9 @@ export async function equipSkin(characterId: CharacterId, skinId: SkinId): Promi
       const db = loadLocalDb();
       const entry = getLocalCurrentUser(db);
       const p = normalizeLocalProfile(entry.profile);
-      if (skinId !== 'classic' && !p.unlocked_skins!.includes(skinId)) {
-        throw new Error('尚未解鎖此造型');
+      const charList = p.unlocked_char_skins![characterId] ?? ['classic'];
+      if (skinId !== 'classic' && !charList.includes(skinId)) {
+        throw new Error('此角色尚未解鎖此專屬造型');
       }
       p.equipped_skins = { ...p.equipped_skins!, [characterId]: skinId };
       saveLocalDb(db);
@@ -303,17 +338,57 @@ export async function finishRun(payload: {
       const p = normalizeLocalProfile(entry.profile);
       p.gold += Math.max(0, payload.gold_earned);
       const unlocked = new Set(p.unlocked_stages);
+      let awardedSkin: AwardedSkinDrop | null = null;
+
       if (payload.cleared) {
         if (payload.stage_id < 3) unlocked.add(payload.stage_id + 1);
         const prevBest = p.stage_clears![String(payload.stage_id)] || 0;
         if (tier > prevBest) p.stage_clears![String(payload.stage_id)] = tier;
-        if (tier >= 2 && !p.unlocked_skins!.includes('void')) {
-          p.unlocked_skins = [...p.unlocked_skins!, 'void'];
+
+        // Every stage clear randomly unlocks 1 locked per-character exclusive skin!
+        const activeChars: CharacterId[] = [payload.character_id, payload.partner_id];
+        const activeLocked: { cid: CharacterId; sid: SkinId }[] = [];
+        for (const cid of activeChars) {
+          const owned = p.unlocked_char_skins![cid] ?? ['classic'];
+          for (const sid of COLLECTIBLE_SKIN_IDS) {
+            if (!owned.includes(sid)) activeLocked.push({ cid, sid });
+          }
+        }
+        const allLocked: { cid: CharacterId; sid: SkinId }[] = [];
+        for (const c of CHARACTER_LIST) {
+          const owned = p.unlocked_char_skins![c.id] ?? ['classic'];
+          for (const sid of COLLECTIBLE_SKIN_IDS) {
+            if (!owned.includes(sid)) allLocked.push({ cid: c.id, sid });
+          }
+        }
+
+        if (allLocked.length > 0) {
+          const pool =
+            activeLocked.length > 0 && (activeLocked.length === allLocked.length || Math.random() < 0.68)
+              ? activeLocked
+              : allLocked;
+          const pick = pool[Math.floor(Math.random() * pool.length)];
+          p.unlocked_char_skins = {
+            ...p.unlocked_char_skins!,
+            [pick.cid]: [...(p.unlocked_char_skins![pick.cid] ?? ['classic']), pick.sid],
+          };
+          awardedSkin = {
+            character_id: pick.cid,
+            skin_id: pick.sid,
+            already_all_owned: false,
+            bonus_gold: 0,
+          };
+        } else {
+          p.gold += 300;
+          awardedSkin = {
+            character_id: payload.character_id,
+            skin_id: 'classic',
+            already_all_owned: true,
+            bonus_gold: 300,
+          };
         }
       }
-      if (payload.killed_dino && !p.unlocked_skins!.includes('golden')) {
-        p.unlocked_skins = [...p.unlocked_skins!, 'golden'];
-      }
+
       p.unlocked_stages = Array.from(unlocked).sort((a, b) => a - b);
       const wSet = new Set<WeaponId>(p.discovered_weapons);
       payload.discovered_weapons.forEach((w) => wSet.add(w));
@@ -340,7 +415,7 @@ export async function finishRun(payload: {
         ...p.recent_records,
       ].slice(0, 15);
       saveLocalDb(db);
-      return { ...p };
+      return { ...p, awarded_skin: awardedSkin };
     }
   );
 }

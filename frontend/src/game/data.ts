@@ -103,7 +103,7 @@ export function getDifficultyDef(tier?: number): DifficultyDef {
   return DIFFICULTIES[clamped - 1] ?? DIFFICULTIES[0];
 }
 
-// 7 Collectible Cosmetic Character Skins (Purely visual — ZERO stat bonuses!)
+// 7 Visual Cosmetic Themes (Purely visual — ZERO stat bonuses! Unlocked exclusively per character!)
 export const SKINS: Record<SkinId, SkinDef> = {
   classic: {
     id: 'classic',
@@ -122,7 +122,7 @@ export const SKINS: Record<SkinId, SkinDef> = {
     name: '櫻花祭典',
     icon: '🌸',
     cost: 200,
-    unlockHint: '200 G 解鎖',
+    unlockHint: '通關隨機掉落，或 200 G 直接解鎖',
     primary: '#f472b6',
     secondary: '#db2777',
     accent: '#fce7f3',
@@ -134,7 +134,7 @@ export const SKINS: Record<SkinId, SkinDef> = {
     name: '烈焰騎士',
     icon: '🔥',
     cost: 350,
-    unlockHint: '350 G 解鎖',
+    unlockHint: '通關隨機掉落，或 350 G 直接解鎖',
     primary: '#dc2626',
     secondary: '#991b1b',
     accent: '#facc15',
@@ -146,7 +146,7 @@ export const SKINS: Record<SkinId, SkinDef> = {
     name: '永冬冰晶',
     icon: '❄️',
     cost: 350,
-    unlockHint: '350 G 解鎖',
+    unlockHint: '通關隨機掉落，或 350 G 直接解鎖',
     primary: '#38bdf8',
     secondary: '#0284c7',
     accent: '#e0f2fe',
@@ -158,7 +158,7 @@ export const SKINS: Record<SkinId, SkinDef> = {
     name: '霓虹賽博',
     icon: '⚡',
     cost: 500,
-    unlockHint: '500 G 解鎖',
+    unlockHint: '通關隨機掉落，或 500 G 直接解鎖',
     primary: '#06b6d4',
     secondary: '#7c3aed',
     accent: '#22d3ee',
@@ -170,19 +170,19 @@ export const SKINS: Record<SkinId, SkinDef> = {
     name: '終界虛空',
     icon: '🌌',
     cost: 650,
-    unlockHint: '通關「困難」難度免費解鎖，或 650 G 購買',
+    unlockHint: '通關隨機掉落，或 650 G 直接解鎖',
     primary: '#7e22ce',
     secondary: '#1e1b4b',
     accent: '#e879f9',
     auraColor: 'rgba(192, 132, 252, 0.4)',
-    description: '黑曜終界星塵戰衣，專屬於高難度征服者！',
+    description: '黑曜終界星塵戰衣，散發神祕星空靈氣！',
   },
   golden: {
     id: 'golden',
     name: '黃金傳說',
     icon: '👑',
     cost: 800,
-    unlockHint: '擊殺大 Boss 恐龍免費解鎖，或 800 G 購買',
+    unlockHint: '通關隨機掉落，或 800 G 直接解鎖',
     primary: '#eab308',
     secondary: '#a16207',
     accent: '#fef08a',
@@ -200,6 +200,121 @@ export const SKIN_LIST: SkinDef[] = [
   SKINS.void,
   SKINS.golden,
 ];
+
+export const COLLECTIBLE_SKIN_IDS: SkinId[] = ['sakura', 'crimson', 'frost', 'cyber', 'void', 'golden'];
+
+// Exclusive themed Skin names for every single character (9 × 6 = 54 collectible exclusive skins!)
+export const CHARACTER_SKIN_NAMES: Record<CharacterId, Record<SkinId, string>> = {
+  lin_salmon: {
+    classic: '經典探險裝',
+    sakura: '鮭魚櫻花劍士',
+    crimson: '炙燒炎龍盔甲',
+    frost: '冰海極光鮭',
+    cyber: '賽博鮭魚機甲',
+    void: '星界虛空鮭',
+    golden: '黃金鮭魚王',
+  },
+  lin_enyu: {
+    classic: '經典大頭裝',
+    sakura: '櫻花可愛弟',
+    crimson: '紅蓮暴走弟',
+    frost: '冰雪小企鵝',
+    cyber: '霓虹電音弟',
+    void: '銀河夢遊者',
+    golden: '黃金淚王冠',
+  },
+  lin_dad: {
+    classic: '經典法師袍',
+    sakura: '櫻風大魔導',
+    crimson: '烈焰賢者袍',
+    frost: '寒冰大長老',
+    cyber: '科技眼鏡俠',
+    void: '虛空星辰法師',
+    golden: '黃金屠龍法皇',
+  },
+  lin_mom: {
+    classic: '經典居家裝',
+    sakura: '櫻花優雅裙',
+    crimson: '暴走火焰媽',
+    frost: '冰雪女王裝',
+    cyber: '賽博超人媽',
+    void: '星空守護神',
+    golden: '黃金一家之主',
+  },
+  uncle_rourou: {
+    classic: '經典投資裝',
+    sakura: '櫻花大富翁',
+    crimson: '紅盤漲停裝',
+    frost: '冰點抄底王',
+    cyber: '量子交易員',
+    void: '虛空鯨魚戶',
+    golden: '黃金巴菲特',
+  },
+  uncle_ashe: {
+    classic: '經典冬眠服',
+    sakura: '櫻下好眠服',
+    crimson: '暖爐蛇皮襖',
+    frost: '極地冬眠王',
+    cyber: '霓虹夜行蛇',
+    void: '深空睡神裝',
+    golden: '黃金巨蟒皇',
+  },
+  uncle_alin: {
+    classic: '經典四寶爸',
+    sakura: '櫻花親子裝',
+    crimson: '熱血奶爸戰衣',
+    frost: '冰原育兒隊',
+    cyber: '賽博超級爸',
+    void: '星際四寶艦長',
+    golden: '黃金模範爸爸',
+  },
+  uncle_jianda: {
+    classic: '經典籃球衣',
+    sakura: '櫻花灌籃手',
+    crimson: '火球 MVP 球衣',
+    frost: '冰心控球後衛',
+    cyber: '霓虹街球王',
+    void: '銀河扣籃傳奇',
+    golden: '黃金總冠軍戒',
+  },
+  uncle_lanzai: {
+    classic: '經典美食家',
+    sakura: '櫻花甜點師',
+    crimson: '麻辣鍋霸主',
+    frost: '刨冰大食客',
+    cyber: '賽博拉麵王',
+    void: '吞星大胃王',
+    golden: '黃金食神皇',
+  },
+};
+
+export function getCharacterSkinName(charId: CharacterId, skinId: SkinId): string {
+  return CHARACTER_SKIN_NAMES[charId]?.[skinId] ?? SKINS[skinId]?.name ?? '經典原版';
+}
+
+export const TOTAL_COLLECTIBLE_SKINS = 9 * COLLECTIBLE_SKIN_IDS.length;
+
+export function getCharUnlockedSkins(
+  unlockedCharSkins: Record<string, SkinId[]> | undefined,
+  charId: CharacterId
+): SkinId[] {
+  const list = unlockedCharSkins?.[charId];
+  if (!list || list.length === 0) return ['classic'];
+  return list.includes('classic') ? list : ['classic', ...list];
+}
+
+export function countCollectedExclusiveSkins(
+  unlockedCharSkins: Record<string, SkinId[]> | undefined
+): number {
+  if (!unlockedCharSkins) return 0;
+  let total = 0;
+  for (const list of Object.values(unlockedCharSkins)) {
+    if (Array.isArray(list)) {
+      total += list.filter((s) => s !== 'classic').length;
+    }
+  }
+  return total;
+}
 
 export const CHARACTERS: Record<CharacterId, CharacterDef> = {
   lin_dad: {
