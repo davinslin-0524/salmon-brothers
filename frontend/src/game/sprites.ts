@@ -4296,42 +4296,59 @@ export function drawRealisticProjectile(
   }
 
   if (p.kind === 'whip' && p.width && p.height) {
-    // Graceful gradient crescent sword wave with dual inner edge & trailing wisps
-    ctx.globalAlpha = lifeRatio * 0.92;
+    // Expressive Vampire-Survivors-style expanding horizontal-upward whip crack lash!
+    const progress = 1 - lifeRatio; // 0 -> 1
+    const extend = Math.min(1, progress * 3.8 + 0.35);
+    ctx.globalAlpha = Math.min(1, lifeRatio * 1.15);
     ctx.translate(p.x, p.y);
     const dir = p.vx >= 0 ? 1 : -1;
     ctx.scale(dir, 1);
-    const hw = p.width / 2;
+    ctx.rotate(-0.08); // Slight upward slash tilt!
+    const hw = (p.width / 2) * extend;
     const hh = p.height / 2;
 
+    // Soft outer whip aura
     const grad = ctx.createLinearGradient(-hw, 0, hw, 0);
     grad.addColorStop(0, 'rgba(255,255,255,0)');
-    grad.addColorStop(0.55, p.color);
-    grad.addColorStop(1, p.accentColor);
+    grad.addColorStop(0.35, p.color);
+    grad.addColorStop(0.82, p.accentColor);
+    grad.addColorStop(1, '#ffffff');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(-hw, 0);
-    ctx.quadraticCurveTo(0, -hh * 1.45, hw, 0);
-    ctx.quadraticCurveTo(0, hh * 0.55, -hw, 0);
+    ctx.moveTo(-hw, hh * 0.2);
+    ctx.quadraticCurveTo(hw * 0.05, -hh * 1.55, hw, -hh * 0.15);
+    ctx.quadraticCurveTo(hw * 0.05, hh * 0.45, -hw, hh * 0.2);
     ctx.closePath();
     ctx.fill();
 
-    // Crisp leading blade highlight
+    // Crisp leading white-hot whip edge
     ctx.strokeStyle = '#ffffff';
-    ctx.globalAlpha = lifeRatio * 0.78;
-    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = Math.min(1, lifeRatio * 1.2);
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(-hw * 0.65, -hh * 0.25);
-    ctx.quadraticCurveTo(hw * 0.1, -hh * 1.18, hw * 0.96, 0);
+    ctx.moveTo(-hw * 0.72, hh * 0.05);
+    ctx.quadraticCurveTo(hw * 0.12, -hh * 1.25, hw * 0.98, -hh * 0.15);
     ctx.stroke();
 
-    // Subtle secondary arc
-    ctx.strokeStyle = p.accentColor;
-    ctx.globalAlpha = lifeRatio * 0.5;
-    ctx.lineWidth = 1.6;
+    // Whip-crack starburst flash right at the lash tip!
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = lifeRatio * 0.9;
+    const tipR = hh * 0.38 * lifeRatio;
     ctx.beginPath();
-    ctx.moveTo(-hw * 0.8, hh * 0.1);
-    ctx.quadraticCurveTo(0, -hh * 0.6, hw * 0.72, 0);
+    ctx.moveTo(hw, -hh * 0.15 - tipR);
+    ctx.lineTo(hw + tipR * 0.45, -hh * 0.15);
+    ctx.lineTo(hw, -hh * 0.15 + tipR);
+    ctx.lineTo(hw - tipR * 0.45, -hh * 0.15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary trailing shock ribbon
+    ctx.strokeStyle = p.accentColor;
+    ctx.globalAlpha = lifeRatio * 0.55;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.85, hh * 0.25);
+    ctx.quadraticCurveTo(0, -hh * 0.65, hw * 0.78, -hh * 0.08);
     ctx.stroke();
     ctx.restore();
     return;
@@ -4652,6 +4669,148 @@ export function drawRealisticProjectile(
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.beginPath();
     ctx.arc(-r * 0.32, -r * 0.32, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'wand_bolt') {
+    // Magic Wand: radiant arcane comet bolt with sparkling star-core & smooth tail
+    ctx.rotate(velAng);
+    const tail = ctx.createLinearGradient(-r * 3.8, 0, r * 0.6, 0);
+    tail.addColorStop(0, 'rgba(255,255,255,0)');
+    tail.addColorStop(0.55, p.color);
+    tail.addColorStop(1, '#ffffff');
+    ctx.fillStyle = tail;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.15, 0);
+    ctx.lineTo(-r * 3.6, -r * 0.62);
+    ctx.lineTo(-r * 2.5, 0);
+    ctx.lineTo(-r * 3.6, r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing arcane halo
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp 4-point arcane diamond core
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = p.accentColor;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.3, 0);
+    ctx.lineTo(0, -r * 0.82);
+    ctx.lineTo(-r * 0.9, 0);
+    ctx.lineTo(0, r * 0.82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(r * 0.15, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'knife') {
+    // Throwing Knife: blazing high-speed razor dagger with crisp wind wake!
+    ctx.rotate(velAng);
+    // Speed streak wake
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 4.2, 0);
+    ctx.lineTo(-r * 0.9, 0);
+    ctx.moveTo(-r * 3.1, -r * 0.45);
+    ctx.lineTo(-r * 1.1, -r * 0.28);
+    ctx.moveTo(-r * 3.1, r * 0.45);
+    ctx.lineTo(-r * 1.1, r * 0.28);
+    ctx.stroke();
+
+    // Gleaming metallic blade
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(r * 2.1, 0);
+    ctx.lineTo(r * 0.2, -r * 0.58);
+    ctx.lineTo(-r * 0.95, -r * 0.32);
+    ctx.lineTo(-r * 0.95, r * 0.32);
+    ctx.lineTo(r * 0.2, r * 0.58);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Guard & grip
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(-r * 1.15, -r * 0.55, r * 0.25, r * 1.1);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-r * 1.85, -r * 0.24, r * 0.7, r * 0.48);
+  } else if (p.kind === 'axe') {
+    // High-Arc Thrown Battleaxe: furiously spinning heavy twin-blade axe with silver cleave blur!
+    const ang = p.angle ?? (Date.now() / 55) % (Math.PI * 2);
+    ctx.globalAlpha = 0.32;
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.28, ang - 1.4, ang + 0.5);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.rotate(ang);
+    // Wooden haft
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-r * 0.16, -r * 1.05, r * 0.32, r * 2.1);
+    // Heavy double axe blades
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.14, -r * 0.65);
+      ctx.quadraticCurveTo(side * r * 0.95, -r * 1.08, side * r * 1.28, -r * 0.45);
+      ctx.quadraticCurveTo(side * r * 1.38, -r * 0.1, side * r * 1.15, r * 0.22);
+      ctx.quadraticCurveTo(side * r * 0.72, -r * 0.05, side * r * 0.14, -r * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Gleaming sharpened edge
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(side * r * 1.08, -r * 0.8);
+      ctx.quadraticCurveTo(side * r * 1.36, -r * 0.3, side * r * 1.12, r * 0.18);
+      ctx.stroke();
+    }
+  } else if (p.kind === 'cross') {
+    // Sacred Boomerang Cross: spinning radiant cross with glowing ring halo!
+    const ang = p.angle ?? (Date.now() / 65) % (Math.PI * 2);
+    ctx.globalAlpha = 0.34;
+    ctx.strokeStyle = p.accentColor;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.rotate(ang);
+    // Radiant Cross arms
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    const armL = r * 1.25;
+    const armW = r * 0.38;
+    ctx.beginPath();
+    ctx.roundRect(-armW, -armL, armW * 2, armL * 2, r * 0.18);
+    ctx.roundRect(-armL, -armW, armL * 2, armW * 2, r * 0.18);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner glowing sacred jewel
+    ctx.fillStyle = p.accentColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.fillStyle = p.color;

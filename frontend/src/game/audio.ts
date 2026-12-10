@@ -144,10 +144,54 @@ class SoundEngine {
     noise.start(now);
   }
 
-  // === Punchy Weapon-Matched SFX ===
+  // === Punchy Weapon-Matched SFX (Distinct & Tactile Hit-Feel) ===
   playShoot() {
     if (!this.canPlaySfx('shoot', 55)) return;
     this.playTone(620, 0.065, 'square', 0.045, 260);
+  }
+
+  playWhip() {
+    if (!this.canPlaySfx('whip', 55)) return;
+    this.playNoise(0.065, 0.085);
+    this.playTone(540, 0.085, 'sawtooth', 0.075, 115);
+    this.playTone(1450, 0.045, 'triangle', 0.06, 420, 0.018);
+  }
+
+  playWand() {
+    if (!this.canPlaySfx('wand', 45)) return;
+    this.playTone(860, 0.065, 'triangle', 0.055, 1340);
+    this.playTone(1240, 0.055, 'sine', 0.045, 680, 0.02);
+  }
+
+  playKnife() {
+    if (!this.canPlaySfx('knife', 38)) return;
+    this.playNoise(0.032, 0.045);
+    this.playTone(1680, 0.045, 'triangle', 0.055, 580);
+  }
+
+  playAxeThrow() {
+    if (!this.canPlaySfx('axe', 65)) return;
+    this.playNoise(0.08, 0.055);
+    this.playTone(250, 0.13, 'sawtooth', 0.07, 92);
+    this.playTone(420, 0.09, 'triangle', 0.05, 175, 0.03);
+  }
+
+  playCross() {
+    if (!this.canPlaySfx('cross', 65)) return;
+    this.playTone(740, 0.08, 'sine', 0.055, 1180);
+    this.playTone(1180, 0.1, 'triangle', 0.05, 590, 0.04);
+  }
+
+  playOrbitalHit() {
+    if (!this.canPlaySfx('orbital_hit', 48)) return;
+    this.playTone(320, 0.055, 'triangle', 0.065, 140);
+    this.playTone(960, 0.05, 'sine', 0.045, 1320, 0.01);
+  }
+
+  playKillPop() {
+    if (!this.canPlaySfx('kill_pop', 42)) return;
+    this.playTone(185, 0.05, 'sine', 0.06, 62);
+    this.playTone(680, 0.045, 'triangle', 0.04, 1080, 0.012);
   }
 
   playArrow() {
@@ -186,14 +230,19 @@ class SoundEngine {
     this.playTone(85, 0.28, 'triangle', 0.09, 28, 0.02);
   }
 
-  playHit(isCrit = false) {
-    if (!this.canPlaySfx(isCrit ? 'crit' : 'hit', isCrit ? 45 : 35)) return;
+  playHit(isCrit = false, heavy = false) {
+    if (!this.canPlaySfx(isCrit ? 'crit' : heavy ? 'heavy_hit' : 'hit', isCrit ? 42 : heavy ? 40 : 32)) return;
     if (isCrit) {
-      this.playTone(260, 0.08, 'sawtooth', 0.08, 110);
-      this.playTone(1180, 0.09, 'square', 0.065, 1560, 0.015);
+      this.playTone(170, 0.09, 'sine', 0.095, 52);
+      this.playTone(310, 0.08, 'sawtooth', 0.08, 120);
+      this.playTone(1240, 0.095, 'square', 0.065, 1720, 0.015);
+    } else if (heavy) {
+      this.playTone(165, 0.085, 'triangle', 0.09, 55);
+      this.playNoise(0.05, 0.06);
+      this.playTone(460, 0.05, 'sawtooth', 0.05, 180, 0.01);
     } else {
-      this.playTone(210, 0.055, 'triangle', 0.065, 78);
-      this.playNoise(0.035, 0.04);
+      this.playTone(215, 0.055, 'triangle', 0.072, 74);
+      this.playNoise(0.036, 0.045);
     }
   }
 

@@ -129,6 +129,9 @@ interface Enemy {
   bossSkillCount?: number;
   isTreasureGoblin?: boolean;
   fleeTimer?: number;
+  kbVx?: number;
+  kbVy?: number;
+  hitSquash?: number;
 }
 
 type SuperFusionStyle =
@@ -175,6 +178,10 @@ interface PlayerProjectile {
     | 'tnt'
     | 'boomerang'
     | 'whip'
+    | 'wand_bolt'
+    | 'knife'
+    | 'axe'
+    | 'cross'
     | 'slash'
     | 'laser'
     | 'lightning'
@@ -187,6 +194,12 @@ interface PlayerProjectile {
   homing?: boolean;
   gravity?: number;
   bounceScreen?: boolean;
+  boomerangAx?: number;
+  boomerangAy?: number;
+  boomerangInitVx?: number;
+  boomerangInitVy?: number;
+  boomerangReversed?: boolean;
+  heavyHit?: boolean;
   splitOnHit?: boolean;
   leaveZone?: { radius: number; duration: number; color: string; slow?: boolean };
   knockback?: number;
@@ -198,6 +211,22 @@ interface PlayerProjectile {
   endY?: number;
   targetX?: number;
   targetY?: number;
+}
+
+interface ImpactSlash {
+  x: number;
+  y: number;
+  angle: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  isCrit: boolean;
+}
+
+interface DelayedVolley {
+  timer: number;
+  fn: () => void;
 }
 
 interface GroundZone {
@@ -361,6 +390,7 @@ export class GameEngine {
   private playerX = 0;
   private playerY = 0;
   private playerFacingRight = true;
+  private playerMoveAngle = 0;
   private playerWalkPhase = 0;
   private hurtIFrames = 0;
 
@@ -450,6 +480,8 @@ export class GameEngine {
   private particles: Particle[] = [];
   private texts: FloatingText[] = [];
   private shockwaves: Shockwave[] = [];
+  private impactSlashes: ImpactSlash[] = [];
+  private delayedVolleys: DelayedVolley[] = [];
   private spawnTimer = 0.2;
   private ringSpawnTimer = 26;
   private mapLayout: MapLayoutId = 'cross';
@@ -2144,6 +2176,7 @@ export class GameEngine {
     this.updateCharacterPassive(dt);
     this.updatePartner(dt);
     this.updateWeapons(dt);
+    this.updateDelayedVolleys(dt);
     this.updateOrbitalsAndAura(dt);
     this.updateGroundZones(dt);
     this.updateSpawning(dt);
@@ -2163,6 +2196,20 @@ export class GameEngine {
     soundEngine.setBossBgm(hasBossAlive);
     this.updatePickups(dt);
     this.updateEffects(dt);
+  }
+
+  private updateDelayedVolleys(dt: number) {
+    if (this.delayedVolleys.length === 0) return;
+    const remaining: DelayedVolley[] = [];
+    for (const v of this.delayedVolleys) {
+      v.timer -= dt;
+      if (v.timer <= 0) {
+        if (!this.gameOver) v.fn();
+      } else {
+        remaining.push(v);
+      }
+    }
+    this.delayedVolleys = remaining;
   }
 
   private spawnTreasureGoblin() {
@@ -2234,6 +2281,7 @@ export class GameEngine {
         this.playerY = resolved.y;
       }
       if (Math.abs(dx) > 0.05) this.playerFacingRight = dx > 0;
+      this.playerMoveAngle = Math.atan2(dy, dx);
       this.playerWalkPhase += dt * 11;
     }
   }
@@ -2456,11 +2504,11 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.id];
       if (!def || def.pattern !== 'orbital') continue;
-      const lvMult = 1 + (w.level - 1) * 0.14;
+      const lvMult = 1 + (w.level - 1) * 0.15;
       specs.push({
         weaponId: w.id,
-        count: Math.min(10, (def.isSuper ? 3 : 2) + Math.floor(w.level / 2)),
-        radius: 88 + ringIdx * 34 + w.level * 7,
+        count: Math.min(10, (def.isSuper ? 4 : 2) + Math.floor((w.level + 1) / 2)),
+        radius: 94 + ringIdx * 36 + w.level * 8,
         damage: Math.round(def.baseDamage * lvMult * this.getAttackMult()),
         color: def.color,
         accentColor: def.accentColor,
@@ -2488,7 +2536,8 @@ export class GameEngine {
   }
 
   private updateOrbitalsAndAura(dt: number) {
-    this.orbitalAngle += dt * 3.6;
+    // King Bible style brisk protective rotation!
+    this.orbitalAngle += dt * 4.35;
     for (const [eid, cd] of this.orbitalHitCooldowns.entries()) {
       if (cd - dt <= 0) this.orbitalHitCooldowns.delete(eid);
       else this.orbitalHitCooldowns.set(eid, cd - dt);
@@ -2497,22 +2546,23 @@ export class GameEngine {
     const orbitals = this.getOrbitalSpecs();
     for (let sIdx = 0; sIdx < orbitals.length; sIdx++) {
       const spec = orbitals[sIdx];
-      const dir = sIdx % 2 === 0 ? 1 : -1.2;
+      const dir = sIdx % 2 === 0 ? 1 : -1.25;
       for (let i = 0; i < spec.count; i++) {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
-        const orbRad = spec.isSuper ? 19 : 15;
+        const orbRad = spec.isSuper ? 22 : 18;
         for (const e of this.enemies) {
           if (this.orbitalHitCooldowns.has(e.id)) continue;
           if (Math.hypot(e.x - ox, e.y - oy) <= e.radius + orbRad) {
-            this.orbitalHitCooldowns.set(e.id, 0.45);
-            this.damageEnemy(e, spec.damage, spec.color);
-            if (!e.isDino && !e.isMiniBoss) {
-              const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
-              e.x += Math.cos(pushAng) * 20;
-              e.y += Math.sin(pushAng) * 20;
-            }
+            this.orbitalHitCooldowns.set(e.id, 0.36);
+            soundEngine.playOrbitalHit();
+            const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
+            this.damageEnemy(e, spec.damage, spec.color, {
+              hitAngle: pushAng,
+              knockbackSpeed: 290,
+              heavy: spec.isSuper,
+            });
           }
         }
       }
@@ -2526,11 +2576,11 @@ export class GameEngine {
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
           if (d <= aura.radius + e.radius) {
-            this.damageEnemy(e, aura.damage, aura.color);
-            if (!e.isDino && !e.isMiniBoss && d > 1) {
-              e.x += ((e.x - this.playerX) / d) * 14;
-              e.y += ((e.y - this.playerY) / d) * 14;
-            }
+            const pushAng = Math.atan2(e.y - this.playerY, e.x - this.playerX);
+            this.damageEnemy(e, aura.damage, aura.color, {
+              hitAngle: pushAng,
+              knockbackSpeed: 150,
+            });
           }
         }
       }
@@ -2587,7 +2637,7 @@ export class GameEngine {
               .slice(0, 2);
             const boltDmg = Math.round((42 + this.level * 6) * this.getAttackMult());
             for (const t of targets) {
-              this.damageEnemy(t, boltDmg, '#facc15');
+              this.damageEnemy(t, boltDmg, '#facc15', { heavy: true });
               this.shockwaves.push({
                 x: t.x,
                 y: t.y,
@@ -2625,45 +2675,35 @@ export class GameEngine {
 
     switch (def.pattern) {
       case 'whip': {
-        soundEngine.playSword();
-        const dir = this.playerFacingRight ? 1 : -1;
-        const slashW = (def.isSuper ? 175 : 130) + w.level * 24;
-        const slashH = (def.isSuper ? 46 : 36) + w.level * 5;
-        const dirs = w.level >= 3 || def.isSuper ? [dir, -dir] : [dir];
-        dirs.forEach((d, idx) => {
-          this.projectiles.push({
-            x: this.playerX + d * (slashW * 0.55),
-            y: this.playerY + (idx === 1 ? -10 : 0),
-            vx: d * 45,
-            vy: 0,
-            radius: slashH * 0.65,
-            width: slashW,
-            height: slashH,
-            damage: dmg,
-            color: def.color,
-            accentColor: def.accentColor,
-            life: 0.24,
-            maxLife: 0.24,
-            pierce: 99,
-            hitIds: new Set(),
-            kind: 'whip',
-            knockback: 40,
-            slowDuration: slowDur,
-          });
-        });
-        // Lv.6+ adds upper/lower shockwave slashes for massive area coverage!
-        if (w.level >= 6) {
-          const yOffsets = w.level >= 9 ? [-slashH * 1.15, slashH * 1.15] : [-slashH * 1.1];
-          yOffsets.forEach((yo) => {
+        // 鞭子 (Whip): Horizontal strike in facing direction shifted slightly UPWARD, strong path-clearing knockback,
+        // with crisp staggered multi-lash combos as it levels up!
+        const faceDir = this.playerFacingRight ? 1 : -1;
+        const slashW = ((def.isSuper ? 210 : 158) + w.level * 24) * rangeMult;
+        const slashH = ((def.isSuper ? 54 : 42) + w.level * 5) * rangeMult;
+        const lashPlan: { dir: number; yOff: number; delay: number; dmgScale: number }[] = [
+          { dir: faceDir, yOff: -14, delay: 0, dmgScale: 1.0 },
+        ];
+        if (w.level >= 2 || def.isSuper) {
+          lashPlan.push({ dir: -faceDir, yOff: -26, delay: 0.1, dmgScale: 1.0 });
+        }
+        if (w.level >= 5 || def.isSuper) {
+          lashPlan.push({ dir: faceDir, yOff: -42, delay: 0.2, dmgScale: 1.05 });
+        }
+        if (w.level >= 8 || def.isSuper) {
+          lashPlan.push({ dir: -faceDir, yOff: -54, delay: 0.3, dmgScale: 1.1 });
+        }
+        for (const lash of lashPlan) {
+          const spawnLash = () => {
+            soundEngine.playWhip();
             this.projectiles.push({
-              x: this.playerX,
-              y: this.playerY + yo,
-              vx: 0,
-              vy: 0,
-              radius: slashH * 0.6,
-              width: slashW * 1.25,
-              height: slashH * 0.85,
-              damage: Math.round(dmg * 0.85),
+              x: this.playerX + lash.dir * (slashW * 0.56),
+              y: this.playerY + lash.yOff,
+              vx: lash.dir * 85,
+              vy: -14,
+              radius: slashH * 0.68,
+              width: slashW,
+              height: slashH,
+              damage: Math.round(dmg * lash.dmgScale),
               color: def.color,
               accentColor: def.accentColor,
               life: 0.24,
@@ -2671,10 +2711,167 @@ export class GameEngine {
               pierce: 99,
               hitIds: new Set(),
               kind: 'whip',
-              knockback: 35,
+              knockback: 380,
+              heavyHit: true,
               slowDuration: slowDur,
             });
-          });
+          };
+          if (lash.delay <= 0) spawnLash();
+          else this.delayedVolleys.push({ timer: lash.delay, fn: spawnLash });
+        }
+        break;
+      }
+      case 'magic_wand': {
+        // 魔杖 (Magic Wand): Rapid staggered arcane bolts strictly auto-locking onto the NEAREST enemy,
+        // gaining extra pierce & bolts as you level up for rock-solid single/frontline control!
+        const boltCount = (def.isSuper ? 3 : 1) + Math.floor((w.level + 1) / 2);
+        const pierceCount = 1 + Math.floor(w.level / 2) + (def.isSuper ? 2 : 0);
+        for (let i = 0; i < boltCount; i++) {
+          const shootBolt = () => {
+            soundEngine.playWand();
+            const nearest = this.findNearestEnemy(this.playerX, this.playerY, (def.range + 280) * rangeMult);
+            const ang = nearest
+              ? Math.atan2(nearest.y - this.playerY, nearest.x - this.playerX)
+              : this.playerMoveAngle;
+            this.projectiles.push({
+              x: this.playerX + Math.cos(ang) * 14,
+              y: this.playerY + Math.sin(ang) * 14,
+              vx: Math.cos(ang) * 610,
+              vy: Math.sin(ang) * 610,
+              radius: def.isSuper ? 12 : 9,
+              damage: dmg,
+              color: def.color,
+              accentColor: def.accentColor,
+              life: 1.15,
+              maxLife: 1.15,
+              pierce: pierceCount,
+              hitIds: new Set(),
+              kind: 'wand_bolt',
+              knockback: 210,
+              slowDuration: slowDur,
+            });
+          };
+          if (i === 0) shootBolt();
+          else this.delayedVolleys.push({ timer: i * 0.085, fn: shootBolt });
+        }
+        break;
+      }
+      case 'knife_line': {
+        // 飛刀 (Knife): Rapid-fire razor stream directly along the player's current MOVEMENT direction!
+        // High single-target burst damage — rewards skilled positioning & strafing into packs!
+        const knifeCount = (def.isSuper ? 4 : 2) + Math.floor(w.level * 0.85);
+        const knifeDmg = Math.round(dmg * 1.32);
+        const pierceCount = 1 + Math.floor(w.level / 3) + (def.isSuper ? 2 : 0);
+        for (let i = 0; i < knifeCount; i++) {
+          const throwKnife = () => {
+            soundEngine.playKnife();
+            const ang = this.playerMoveAngle;
+            const perpX = -Math.sin(ang);
+            const perpY = Math.cos(ang);
+            const laneOffset = ((i % 3) - 1) * 8;
+            this.projectiles.push({
+              x: this.playerX + Math.cos(ang) * 16 + perpX * laneOffset,
+              y: this.playerY + Math.sin(ang) * 16 + perpY * laneOffset,
+              vx: Math.cos(ang) * 760,
+              vy: Math.sin(ang) * 760,
+              radius: def.isSuper ? 10 : 8,
+              damage: knifeDmg,
+              color: def.color,
+              accentColor: def.accentColor,
+              life: 0.85,
+              maxLife: 0.85,
+              pierce: pierceCount,
+              hitIds: new Set(),
+              kind: 'knife',
+              knockback: 185,
+              slowDuration: slowDur,
+            });
+          };
+          if (i === 0) throwKnife();
+          else this.delayedVolleys.push({ timer: i * 0.055, fn: throwKnife });
+        }
+        break;
+      }
+      case 'axe_arc': {
+        // 斧頭 (Axe): Thrown HIGH UPWARD then crashing down in a heavy parabolic arc with high pierce!
+        const axeCount = (def.isSuper ? 3 : 1) + Math.floor((w.level + 1) / 2);
+        const pierceCount = 4 + w.level + (def.isSuper ? 4 : 0);
+        const faceDir = this.playerFacingRight ? 1 : -1;
+        for (let i = 0; i < axeCount; i++) {
+          const tossAxe = () => {
+            soundEngine.playAxeThrow();
+            const spreadIdx = i - (axeCount - 1) / 2;
+            const vx = spreadIdx * 82 + faceDir * 68 + (Math.random() - 0.5) * 45;
+            const vy = -585 - Math.random() * 75;
+            this.projectiles.push({
+              x: this.playerX,
+              y: this.playerY - 14,
+              vx,
+              vy,
+              gravity: 960,
+              radius: (def.isSuper ? 21 : 17) * Math.min(1.4, rangeMult),
+              damage: Math.round(dmg * 1.18),
+              color: def.color,
+              accentColor: def.accentColor,
+              life: 1.65,
+              maxLife: 1.65,
+              pierce: pierceCount,
+              hitIds: new Set(),
+              kind: 'axe',
+              angle: 0,
+              spinSpeed: faceDir * 16.5,
+              knockback: 260,
+              heavyHit: true,
+              slowDuration: slowDur,
+            });
+          };
+          if (i === 0) tossAxe();
+          else this.delayedVolleys.push({ timer: i * 0.095, fn: tossAxe });
+        }
+        break;
+      }
+      case 'cross_boomerang': {
+        // 十字架 (Cross): Thrown toward nearest enemy, decelerates smoothly to apex, REVERSES direction
+        // (resetting hitIds so enemies get shredded TWICE!), and keeps flying infinitely past the player!
+        const crossCount = (def.isSuper ? 2 : 1) + Math.floor(w.level / 2);
+        for (let i = 0; i < crossCount; i++) {
+          const throwCross = () => {
+            soundEngine.playCross();
+            const nearest = this.findNearestEnemy(this.playerX, this.playerY, (def.range + 260) * rangeMult);
+            const spread = (i - (crossCount - 1) / 2) * 0.24;
+            const ang = (nearest ? Math.atan2(nearest.y - this.playerY, nearest.x - this.playerX) : this.playerMoveAngle) + spread;
+            const speed = 570;
+            const ivx = Math.cos(ang) * speed;
+            const ivy = Math.sin(ang) * speed;
+            const revAccel = 1040;
+            this.projectiles.push({
+              x: this.playerX,
+              y: this.playerY,
+              vx: ivx,
+              vy: ivy,
+              boomerangAx: -Math.cos(ang) * revAccel,
+              boomerangAy: -Math.sin(ang) * revAccel,
+              boomerangInitVx: ivx,
+              boomerangInitVy: ivy,
+              boomerangReversed: false,
+              radius: (def.isSuper ? 20 : 15) * Math.min(1.4, rangeMult),
+              damage: dmg,
+              color: def.color,
+              accentColor: def.accentColor,
+              life: 2.35,
+              maxLife: 2.35,
+              pierce: 99,
+              hitIds: new Set(),
+              kind: 'cross',
+              angle: ang,
+              spinSpeed: 15,
+              knockback: 220,
+              heavyHit: true,
+              slowDuration: slowDur,
+            });
+          };
+          if (i === 0) throwCross();
+          else this.delayedVolleys.push({ timer: i * 0.12, fn: throwCross });
         }
         break;
       }
@@ -3227,6 +3424,18 @@ export class GameEngine {
       if (p.gravity) {
         p.vy += p.gravity * dt;
       }
+      if (p.boomerangAx !== undefined && p.boomerangAy !== undefined) {
+        p.vx += p.boomerangAx * dt;
+        p.vy += p.boomerangAy * dt;
+        if (!p.boomerangReversed && p.boomerangInitVx !== undefined && p.boomerangInitVy !== undefined) {
+          const dot = p.vx * p.boomerangInitVx + p.vy * p.boomerangInitVy;
+          if (dot <= 0) {
+            p.boomerangReversed = true;
+            p.hitIds.clear(); // Shreds enemies a SECOND time on the return flight!
+            this.spawnBurst(p.x, p.y, p.accentColor, 6);
+          }
+        }
+      }
       if (p.spinSpeed && p.angle !== undefined) {
         p.angle += p.spinSpeed * dt;
       }
@@ -3291,10 +3500,23 @@ export class GameEngine {
 
         if (hit) {
           p.hitIds.add(e.id);
+          const strikeAng =
+            p.kind === 'whip'
+              ? p.vx >= 0
+                ? -0.08
+                : Math.PI + 0.08
+              : Math.hypot(p.vx, p.vy) > 5
+              ? Math.atan2(p.vy, p.vx)
+              : Math.atan2(e.y - this.playerY, e.x - this.playerX);
+          const kbSpd = p.knockback ? (p.knockback < 80 ? p.knockback * 6.5 : p.knockback) : undefined;
           if (p.explodeRadius && p.kind !== 'tnt') {
             this.triggerExplosion(p.x, p.y, p.explodeRadius, p.damage, p.color);
           } else {
-            this.damageEnemy(e, p.damage, p.color);
+            this.damageEnemy(e, p.damage, p.color, {
+              hitAngle: strikeAng,
+              knockbackSpeed: kbSpd,
+              heavy: p.heavyHit,
+            });
           }
           if (p.splitOnHit && spawned.length < 24) {
             p.splitOnHit = false;
@@ -3330,11 +3552,6 @@ export class GameEngine {
               tickTimer: 0.1,
               slow: p.leaveZone.slow,
             });
-          }
-          if (p.knockback && !e.isDino) {
-            const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
-            e.x += Math.cos(ang) * p.knockback;
-            e.y += Math.sin(ang) * p.knockback;
           }
           if (p.slowDuration) {
             e.slowTimer = Math.max(e.slowTimer, p.slowDuration);
@@ -3664,6 +3881,23 @@ export class GameEngine {
       }
       if (e.hurtTimer > 0) e.hurtTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.hitSquash && e.hitSquash > 0) {
+        e.hitSquash = Math.max(0, e.hitSquash - dt * 8.5);
+      }
+      if ((e.kbVx || e.kbVy) && !e.isDino) {
+        const kbDecay = Math.exp(-13 * dt);
+        const kx = e.x + (e.kbVx ?? 0) * dt;
+        const ky = e.y + (e.kbVy ?? 0) * dt;
+        if (this.isPlayablePoint(kx, ky, e.radius)) {
+          const res = this.resolveObstacleCollision(kx, ky, e.radius);
+          e.x = res.x;
+          e.y = res.y;
+        }
+        e.kbVx = (e.kbVx ?? 0) * kbDecay;
+        e.kbVy = (e.kbVy ?? 0) * kbDecay;
+        if (Math.abs(e.kbVx) < 4) e.kbVx = 0;
+        if (Math.abs(e.kbVy) < 4) e.kbVy = 0;
+      }
 
       const dx = this.playerX - e.x;
       const dy = this.playerY - e.y;
@@ -4174,11 +4408,17 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private damageEnemy(e: Enemy, amount: number, color: string) {
+  private damageEnemy(
+    e: Enemy,
+    amount: number,
+    color: string,
+    opts?: { hitAngle?: number; knockbackSpeed?: number; heavy?: boolean }
+  ) {
     // 16% base Critical Hit (+15% Brothers Bond, +25% Blood Frenzy Devil Pact!)
     let critChance = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
     if (this.hasPact('blood_frenzy')) critChance += 0.25;
     const isCrit = Math.random() < critChance;
+    const isHeavy = Boolean(opts?.heavy);
 
     let dmgMult = isCrit ? 1.65 : 1;
     // ❄️ Ice(2): all hits slow briefly & deal +35% dmg to slowed/frozen enemies!
@@ -4193,18 +4433,36 @@ export class GameEngine {
 
     const finalDmg = Math.max(1, Math.round(amount * dmgMult));
     e.hp -= finalDmg;
-    e.hurtTimer = isCrit ? 0.16 : 0.1;
-    soundEngine.playHit(isCrit);
+    e.hurtTimer = isCrit ? 0.16 : isHeavy ? 0.13 : 0.1;
+    e.hitSquash = Math.min(1.15, (e.hitSquash ?? 0) + (isCrit ? 0.95 : isHeavy ? 0.78 : 0.58));
+    soundEngine.playHit(isCrit, isHeavy);
 
-    // Subtle tactile recoil pushback on regular monsters
-    if (!e.isDino && !e.isMiniBoss) {
-      const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
-      e.x += Math.cos(ang) * (isCrit ? 10 : 5);
-      e.y += Math.sin(ang) * (isCrit ? 10 : 5);
+    // Smooth directional velocity knockback (zero camera shake, super tactile flinch!)
+    const strikeAng = opts?.hitAngle ?? Math.atan2(e.y - this.playerY, e.x - this.playerX);
+    if (!e.isDino) {
+      const resist = e.isMiniBoss ? 0.22 : e.isElite ? 0.55 : 1.0;
+      const baseKb = opts?.knockbackSpeed ?? (isCrit ? 195 : isHeavy ? 180 : 115);
+      const kb = baseKb * (isCrit ? 1.25 : 1) * resist;
+      e.kbVx = Math.cos(strikeAng) * kb;
+      e.kbVy = Math.sin(strikeAng) * kb;
+    }
+
+    // Crisp directional impact slash-cross right at the hit contact point!
+    if (this.impactSlashes.length < 55) {
+      this.impactSlashes.push({
+        x: e.x + (Math.random() - 0.5) * 6,
+        y: e.y + (Math.random() - 0.5) * 6,
+        angle: strikeAng,
+        size: (isCrit ? 22 : isHeavy ? 18 : 13) + Math.min(10, e.radius * 0.25),
+        color: isCrit ? '#fef08a' : color,
+        life: isCrit ? 0.18 : 0.13,
+        maxLife: isCrit ? 0.18 : 0.13,
+        isCrit,
+      });
     }
 
     // Crisp hit impact sparks!
-    this.spawnBurst(e.x, e.y, isCrit ? '#fef08a' : '#ffffff', isCrit ? 6 : 3);
+    this.spawnBurst(e.x, e.y, isCrit ? '#fef08a' : isHeavy ? color : '#ffffff', isCrit ? 7 : isHeavy ? 5 : 3);
 
     // 💥 Blast(4): Critical hits trigger a 115px blast shockwave!
     if (isCrit && !this.inSetEffect && this.getElementTier('blast') >= 4) {
@@ -4231,21 +4489,40 @@ export class GameEngine {
 
     this.addFloatingText(
       e.x + (Math.random() - 0.5) * 18,
-      e.y - e.radius - (isCrit ? 6 : 0),
+      e.y - e.radius - (isCrit ? 8 : 2),
       isCrit ? `💥${finalDmg}!` : `${finalDmg}`,
       isCrit ? '#facc15' : color,
-      isCrit ? 17 : e.isDino || e.isMiniBoss || e.isElite ? 15 : 12
+      isCrit ? 18 : isHeavy ? 14 : e.isDino || e.isMiniBoss || e.isElite ? 15 : 12
     );
   }
 
   private handleEnemyKilled(e: Enemy) {
     this.kills += 1;
+    soundEngine.playKillPop();
+    const popColor = e.isDino
+      ? '#22c55e'
+      : e.isMiniBoss || e.isTreasureGoblin
+      ? '#facc15'
+      : e.isElite
+      ? '#fde047'
+      : '#a3e635';
     this.spawnBurst(
       e.x,
       e.y,
-      e.isDino ? '#22c55e' : e.isMiniBoss || e.isTreasureGoblin ? '#facc15' : e.isElite ? '#fde047' : '#a3e635',
-      e.isDino ? 45 : e.isMiniBoss || e.isTreasureGoblin ? 34 : e.isElite ? 16 : 7
+      popColor,
+      e.isDino ? 45 : e.isMiniBoss || e.isTreasureGoblin ? 34 : e.isElite ? 18 : 9
     );
+    if (this.shockwaves.length < 36) {
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: Math.max(6, e.radius * 0.5),
+        maxRadius: e.isElite || e.isMiniBoss ? e.radius * 2.4 : e.radius * 1.65,
+        color: popColor,
+        life: 0.18,
+        maxLife: 0.18,
+      });
+    }
 
     // 🔥 Fire(4): Enemies explode in flames on death (115px AoE)!
     if (!this.inSetEffect && this.getElementTier('fire') >= 4) {
@@ -4651,6 +4928,10 @@ export class GameEngine {
       s.life -= dt;
       const t = 1 - s.life / s.maxLife;
       s.radius = s.maxRadius * t;
+      return s.life > 0;
+    });
+    this.impactSlashes = this.impactSlashes.filter((s) => {
+      s.life -= dt;
       return s.life > 0;
     });
     this.fusionAnims = this.fusionAnims.filter((fa) => {
@@ -5704,12 +5985,26 @@ export class GameEngine {
         ctx.stroke();
         ctx.restore();
       }
-      drawEnemySprite(ctx, e.kind, e.x, e.y, e.radius, e.walkPhase, {
-        hurtFlash: e.hurtTimer > 0,
-        frozen: isFrozen || e.slowTimer > 0,
-        facingRight: e.facingRight,
-        isElite: e.isElite,
-      });
+      if (e.hitSquash && e.hitSquash > 0.02) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.scale(1 + e.hitSquash * 0.24, 1 - e.hitSquash * 0.2);
+        ctx.translate(-e.x, -e.y);
+        drawEnemySprite(ctx, e.kind, e.x, e.y, e.radius, e.walkPhase, {
+          hurtFlash: e.hurtTimer > 0,
+          frozen: isFrozen || e.slowTimer > 0,
+          facingRight: e.facingRight,
+          isElite: e.isElite,
+        });
+        ctx.restore();
+      } else {
+        drawEnemySprite(ctx, e.kind, e.x, e.y, e.radius, e.walkPhase, {
+          hurtFlash: e.hurtTimer > 0,
+          frozen: isFrozen || e.slowTimer > 0,
+          facingRight: e.facingRight,
+          isElite: e.isElite,
+        });
+      }
       if (e.hp < e.maxHp || e.isDino || e.isMiniBoss || e.isElite) {
         const bw = e.isDino ? 90 : e.isMiniBoss ? 78 : e.isElite ? 42 : 24;
         const bh = e.isDino ? 8 : e.isMiniBoss ? 7 : 4;
@@ -5765,16 +6060,16 @@ export class GameEngine {
       }
     }
 
-    // 8. Realistic Orbiting Weapons (with subtle orbit path & smooth trailing arc)
+    // 8. King Bible Protective Orbiting Barrier (glowing ring + crisp trailing arcs)
     const orbitals = this.getOrbitalSpecs();
     for (let sIdx = 0; sIdx < orbitals.length; sIdx++) {
       const spec = orbitals[sIdx];
       const dir = sIdx % 2 === 0 ? 1 : -1.2;
       ctx.save();
-      ctx.globalAlpha = 0.16;
+      ctx.globalAlpha = 0.22;
       ctx.strokeStyle = spec.color;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 8]);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
       ctx.beginPath();
       ctx.arc(this.playerX, this.playerY, spec.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -5784,19 +6079,31 @@ export class GameEngine {
         const ang = this.orbitalAngle * dir + (Math.PI * 2 * i) / spec.count;
         const ox = this.playerX + Math.cos(ang) * spec.radius;
         const oy = this.playerY + Math.sin(ang) * spec.radius;
-        const sz = spec.isSuper ? 30 : 25;
+        const sz = spec.isSuper ? 31 : 26;
 
-        // Soft trailing arc behind orbiting weapon
+        // Luminous King Bible trailing sweep arc behind each orbiting barrier item
+        const trailLen = 0.55;
         ctx.save();
-        ctx.globalAlpha = 0.3;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.22;
         ctx.strokeStyle = spec.color;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = spec.isSuper ? 10 : 8;
         ctx.beginPath();
-        const trailLen = 0.35;
         if (dir > 0) {
           ctx.arc(this.playerX, this.playerY, spec.radius, ang - trailLen, ang);
         } else {
           ctx.arc(this.playerX, this.playerY, spec.radius, ang, ang + trailLen);
+        }
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.52;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        if (dir > 0) {
+          ctx.arc(this.playerX, this.playerY, spec.radius, ang - trailLen * 0.65, ang);
+        } else {
+          ctx.arc(this.playerX, this.playerY, spec.radius, ang, ang + trailLen * 0.65);
         }
         ctx.stroke();
         ctx.restore();
@@ -5842,9 +6149,75 @@ export class GameEngine {
     );
     ctx.restore();
 
+    // Subtle movement-direction aim chevron when wielding any Knife-style straight-line weapon
+    if (this.weapons.some((w) => WEAPONS[w.id]?.pattern === 'knife_line')) {
+      const aimDist = 30;
+      const cx = this.playerX + Math.cos(this.playerMoveAngle) * aimDist;
+      const cy = this.playerY + Math.sin(this.playerMoveAngle) * aimDist;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.playerMoveAngle);
+      ctx.globalAlpha = 0.58;
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.fillStyle = '#e0f2fe';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(7, 0);
+      ctx.lineTo(-3, -5);
+      ctx.lineTo(-0.5, 0);
+      ctx.lineTo(-3, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 10. Realistic Player Projectiles!
     for (const p of this.projectiles) {
       drawRealisticProjectile(ctx, p);
+    }
+
+    // 10.5. Crisp Directional Impact Slash Marks (high-feedback hit juice without screen shake)
+    for (const s of this.impactSlashes) {
+      const t = 1 - s.life / s.maxLife;
+      const alpha = Math.max(0, 1 - t);
+      const len = s.size * (0.75 + t * 0.65);
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle);
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.lineCap = 'round';
+      // Primary directional slash
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.isCrit ? 3.8 : 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-len, 0);
+      ctx.lineTo(len, 0);
+      ctx.stroke();
+      // White-hot inner core
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = s.isCrit ? 1.8 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.68, 0);
+      ctx.lineTo(len * 0.68, 0);
+      ctx.stroke();
+      // Cross-cut accent spark
+      ctx.strokeStyle = s.isCrit ? '#fde047' : s.color;
+      ctx.lineWidth = s.isCrit ? 2.4 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -len * 0.45);
+      ctx.lineTo(0, len * 0.45);
+      ctx.stroke();
+      // Golden impact ring burst on crits
+      if (s.isCrit) {
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, s.size * (0.45 + t * 0.95), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // 11. Enemy Bullets

@@ -13,6 +13,10 @@ export type WeaponId = string;
 
 export type WeaponPattern =
   | 'whip'
+  | 'magic_wand'
+  | 'knife_line'
+  | 'axe_arc'
+  | 'cross_boomerang'
   | 'fire_zone'
   | 'fan_arrow'
   | 'lightning'
