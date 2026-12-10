@@ -16,11 +16,20 @@ export const PixelPortrait: React.FC<Props> = ({ kind, id, size = 48 }) => {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
+    const isSmoothHero = kind === 'character' && id === 'lin_salmon';
+    ctx.imageSmoothingEnabled = isSmoothHero;
     ctx.clearRect(0, 0, size, size);
 
     if (kind === 'character') {
-      drawCharacterSprite(ctx, id as CharacterId, size / 2, size / 2 + 2, size * 0.78, true, 0);
+      drawCharacterSprite(
+        ctx,
+        id as CharacterId,
+        size / 2,
+        size / 2 + (isSmoothHero ? 3 : 2),
+        size * (isSmoothHero ? 0.84 : 0.78),
+        true,
+        0
+      );
     } else if (kind === 'weapon') {
       drawWeaponIcon(ctx, id as WeaponId, size / 2, size / 2, size * 0.85);
     } else {
@@ -33,7 +42,10 @@ export const PixelPortrait: React.FC<Props> = ({ kind, id, size = 48 }) => {
       ref={ref}
       width={size}
       height={size}
-      style={{ imageRendering: 'pixelated', display: 'block' }}
+      style={{
+        imageRendering: kind === 'character' && id === 'lin_salmon' ? 'auto' : 'pixelated',
+        display: 'block',
+      }}
     />
   );
 };
