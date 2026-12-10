@@ -1,4 +1,4 @@
-import { CHARACTERS, ITEMS, SKINS, WEAPONS } from './data';
+import { ITEMS, SKINS, WEAPONS } from './data';
 import { CharacterId, ItemId, SkinId, WeaponId } from './types';
 
 // Helper to draw crisp pixel blocks (Minecraft voxel aesthetic)
@@ -2380,6 +2380,1044 @@ function drawUncleLanzaiBarbarianSprite(
   }
 }
 
+/**
+ * Custom Chibi RPG Winged Knight sprite for 建達叔叔 (Uncle Jianda), faithfully matching uploaded Image 1:
+ * - Polished silver steel helmet with raised slotted visor, twin sweeping silver wings & crimson crest plume
+ * - Gleaming silver plate armor with gold filigree, lion pauldrons, royal cobalt-blue tabard & crimson cape
+ * - Right hand wielding silver broadsword with golden ruby hilt; left arm holding blue-gold phoenix kite shield!
+ */
+function drawUncleJiandaKnightSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  facingRight: boolean,
+  walkPhase: number,
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
+) {
+  const r = size * 0.55;
+  const bob = Math.sin(walkPhase) * size * 0.065;
+  const legSwing = Math.sin(walkPhase) * r * 0.16;
+  const armSwing = Math.sin(walkPhase) * 0.14;
+  const hurt = Boolean(opts?.hurtFlash);
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+
+  const colArmorLight = hurt ? '#ffffff' : skin ? '#e2e8f0' : '#dbe3ec';
+  const colArmorMid = hurt ? '#ffffff' : skin ? skin.primary : '#94a3b8';
+  const colArmorDark = hurt ? '#ffffff' : '#475569';
+  const colCape = hurt ? '#ffffff' : skin ? skin.secondary : '#b91c1c';
+  const colBlue = hurt ? '#ffffff' : skin ? skin.secondary : '#254b8c';
+  const colTrim = hurt ? '#ffffff' : skin ? skin.accent : '#eab308';
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.84 - bob, r * 0.66, r * 0.22, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (opts?.invincible) {
+    const hue = (Date.now() / 5) % 360;
+    ctx.strokeStyle = `hsl(${hue}, 100%, 62%)`;
+    ctx.lineWidth = Math.max(2.5, size * 0.065);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (!facingRight) {
+    ctx.scale(-1, 1);
+  }
+
+  // === 1. Crimson Knight Cape ===
+  ctx.fillStyle = colCape;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.42, r * 0.06);
+  ctx.lineTo(r * 0.42, r * 0.06);
+  ctx.quadraticCurveTo(r * 0.72, r * 0.44, r * 0.66, r * 0.72);
+  ctx.lineTo(-r * 0.66, r * 0.72);
+  ctx.quadraticCurveTo(-r * 0.72, r * 0.44, -r * 0.42, r * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // === 2. Armored Silver Greaves & Sabatons ===
+  const drawGreave = (gx: number, gy: number) => {
+    ctx.fillStyle = colArmorMid;
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.roundRect(gx - r * 0.14, gy - r * 0.24, r * 0.28, r * 0.36, r * 0.08);
+    ctx.fill();
+    ctx.stroke();
+    if (!hurt) {
+      ctx.fillStyle = colArmorLight;
+      ctx.beginPath();
+      ctx.arc(gx, gy - r * 0.14, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = colTrim;
+      ctx.lineWidth = Math.max(1, r * 0.03);
+      ctx.stroke();
+    }
+  };
+  drawGreave(-r * 0.21, r * 0.72 + legSwing * 0.45);
+  drawGreave(r * 0.21, r * 0.72 - legSwing * 0.45);
+
+  // === 3. Silver Plate Breastplate + Royal Blue Gold-Trimmed Tabard + Lion Pauldrons ===
+  ctx.fillStyle = colArmorMid;
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = Math.max(1.2, r * 0.04);
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.38, r * 0.06, r * 0.76, r * 0.48, r * 0.12);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Gleaming chest plate highlight + gold scroll filigree
+    ctx.fillStyle = colArmorLight;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.2, r * 0.28, r * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.18, r * 0.22);
+    ctx.quadraticCurveTo(0, r * 0.14, r * 0.18, r * 0.22);
+    ctx.stroke();
+
+    // Royal blue knight tabard
+    ctx.fillStyle = colBlue;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.15, r * 0.38);
+    ctx.lineTo(r * 0.15, r * 0.38);
+    ctx.lineTo(r * 0.17, r * 0.65);
+    ctx.lineTo(0, r * 0.74);
+    ctx.lineTo(-r * 0.17, r * 0.65);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.1, r * 0.038);
+    ctx.stroke();
+
+    // Brown leather waist belt + gold buckle
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-r * 0.4, r * 0.36, r * 0.8, r * 0.095);
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.3, r * 0.042);
+    ctx.strokeRect(-r * 0.08, r * 0.365, r * 0.16, r * 0.085);
+
+    // Twin Silver & Gold Lion Pauldrons
+    for (const pxPos of [-r * 0.42, r * 0.42]) {
+      ctx.fillStyle = colArmorLight;
+      ctx.strokeStyle = colTrim;
+      ctx.lineWidth = Math.max(1.3, r * 0.042);
+      ctx.beginPath();
+      ctx.arc(pxPos, r * 0.15, r * 0.17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = colTrim;
+      ctx.beginPath();
+      ctx.arc(pxPos, r * 0.15, r * 0.065, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // === 4. Right Armored Arm Holding Silver Broadsword with Ruby Crossguard ===
+  ctx.save();
+  ctx.translate(-r * 0.46, r * 0.28);
+  ctx.rotate(0.28 + armSwing);
+  ctx.fillStyle = colArmorMid;
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.14, -r * 0.06, r * 0.24, r * 0.24, r * 0.07);
+  ctx.fill();
+  // Broadsword angled outward
+  ctx.save();
+  ctx.translate(-r * 0.1, r * 0.14);
+  ctx.rotate(2.25);
+  // Steel blade
+  ctx.fillStyle = hurt ? '#ffffff' : '#e2e8f0';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = Math.max(1.1, r * 0.034);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.065, 0);
+  ctx.lineTo(r * 0.065, 0);
+  ctx.lineTo(r * 0.05, -r * 0.72);
+  ctx.lineTo(0, -r * 0.88);
+  ctx.lineTo(-r * 0.05, -r * 0.72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Golden crossguard + ruby jewel + hilt
+  ctx.fillStyle = colTrim;
+  ctx.fillRect(-r * 0.18, -r * 0.04, r * 0.36, r * 0.075);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(-r * 0.045, r * 0.035, r * 0.09, r * 0.18);
+  if (!hurt) {
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.04, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // === 5. Left Arm Carrying Royal Blue & Gold Phoenix Kite Shield! ===
+  ctx.save();
+  ctx.translate(r * 0.5, r * 0.32);
+  ctx.rotate(-0.14 - armSwing * 0.7);
+  ctx.fillStyle = colBlue;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(2, r * 0.068);
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.34);
+  ctx.lineTo(r * 0.3, -r * 0.22);
+  ctx.quadraticCurveTo(r * 0.28, r * 0.18, 0, r * 0.38);
+  ctx.quadraticCurveTo(-r * 0.28, r * 0.18, -r * 0.3, -r * 0.22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  if (!hurt) {
+    // Golden winged phoenix crest + ruby center
+    ctx.fillStyle = colTrim;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.14);
+    ctx.lineTo(-r * 0.18, -r * 0.18);
+    ctx.lineTo(-r * 0.12, r * 0.06);
+    ctx.lineTo(0, r * 0.18);
+    ctx.lineTo(r * 0.12, r * 0.06);
+    ctx.lineTo(r * 0.18, -r * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.02, r * 0.048, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // === 6. Heroic Chibi Face + Silver Winged Knight Helmet + Crimson Plume! ===
+  // Crimson horsehair crest plume atop helmet
+  ctx.fillStyle = colCape;
+  ctx.strokeStyle = '#7f1d1d';
+  ctx.lineWidth = Math.max(1.1, r * 0.036);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.06, -r * 0.96);
+  ctx.quadraticCurveTo(-r * 0.24, -r * 1.38, r * 0.14, -r * 1.44);
+  ctx.quadraticCurveTo(r * 0.42, -r * 1.24, r * 0.34, -r * 0.88);
+  ctx.quadraticCurveTo(r * 0.14, -r * 0.98, -r * 0.06, -r * 0.96);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Twin sweeping silver helmet wings
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = colArmorLight;
+    ctx.strokeStyle = colArmorDark;
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.moveTo(side * r * 0.46, -r * 0.46);
+    ctx.quadraticCurveTo(side * r * 0.78, -r * 0.62, side * r * 0.72, -r * 1.02);
+    ctx.quadraticCurveTo(side * r * 0.56, -r * 0.84, side * r * 0.48, -r * 0.66);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Helmet back shell
+  ctx.fillStyle = colArmorMid;
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.38, r * 0.56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Face inside open helmet
+  ctx.fillStyle = hurt ? '#ffffff' : '#fde2c8';
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.25, r * 0.42, r * 0.35, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (!hurt) {
+    // Spiky brown bangs peeking out
+    ctx.fillStyle = '#5c3419';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.38, -r * 0.42);
+    ctx.lineTo(-r * 0.2, -r * 0.28);
+    ctx.lineTo(-r * 0.05, -r * 0.44);
+    ctx.lineTo(r * 0.08, -r * 0.3);
+    ctx.lineTo(r * 0.24, -r * 0.44);
+    ctx.lineTo(r * 0.38, -r * 0.4);
+    ctx.lineTo(r * 0.38, -r * 0.52);
+    ctx.lineTo(-r * 0.38, -r * 0.52);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright heroic brown eyes + warm confident smile
+    for (const ex of [-r * 0.18, r * 0.18]) {
+      ctx.fillStyle = '#3b1f14';
+      ctx.beginPath();
+      ctx.ellipse(ex, -r * 0.24, r * 0.09, r * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - r * 0.028, -r * 0.28, r * 0.034, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#9a5a3a';
+    ctx.lineWidth = Math.max(1.2, r * 0.04);
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.1, r * 0.1, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
+  }
+
+  // Raised Slotted Silver Helmet Visor with Gold Rim
+  ctx.fillStyle = colArmorLight;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.5, r * 0.048);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.52, -r * 0.44);
+  ctx.quadraticCurveTo(0, -r * 0.62, r * 0.52, -r * 0.44);
+  ctx.lineTo(r * 0.48, -r * 0.72);
+  ctx.quadraticCurveTo(0, -r * 1.02, -r * 0.48, -r * 0.72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Slotted visor vents
+    ctx.fillStyle = '#1e293b';
+    for (const vx of [-r * 0.3, -r * 0.18, -r * 0.07, r * 0.07, r * 0.18, r * 0.3]) {
+      ctx.fillRect(vx - r * 0.025, -r * 0.72, r * 0.05, r * 0.15);
+    }
+  }
+
+  ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
+
+  if (opts?.isPartner) {
+    ctx.save();
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(x - 18, y - size * 0.95, 36, 13);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('夥伴', x, y - size * 0.95 + 10);
+    ctx.restore();
+  }
+}
+
+/**
+ * Custom Chibi RPG Forest Ranger sprite for 阿蛇叔叔 (Uncle Ashe), faithfully matching uploaded Image 2:
+ * - Forest-green ranger hood cap with curved leather brim, striped hawk feather & twin green leaves
+ * - Spiky brown hair, bright energetic eyes & cheerful grin + warm golden scarf
+ * - Forest-green ranger cloak, leather chest harness, arrow quiver over back shoulder, fur-cuffed boots
+ * - Tall curved wooden Recurve Longbow with golden limb inlays & taut bowstring!
+ */
+function drawUncleAsheRangerSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  facingRight: boolean,
+  walkPhase: number,
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
+) {
+  const r = size * 0.54;
+  const bob = Math.sin(walkPhase) * size * 0.068;
+  const legSwing = Math.sin(walkPhase) * r * 0.16;
+  const armSwing = Math.sin(walkPhase) * 0.13;
+  const hurt = Boolean(opts?.hurtFlash);
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+
+  const colGreen = hurt ? '#ffffff' : skin ? skin.primary : '#4c7c48';
+  const colGreenDark = hurt ? '#ffffff' : skin ? skin.secondary : '#2f542d';
+  const colTrim = hurt ? '#ffffff' : skin ? skin.accent : '#eab308';
+  const colLeather = hurt ? '#ffffff' : '#7c4a26';
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.84 - bob, r * 0.64, r * 0.21, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (opts?.invincible) {
+    const hue = (Date.now() / 5) % 360;
+    ctx.strokeStyle = `hsl(${hue}, 100%, 62%)`;
+    ctx.lineWidth = Math.max(2.5, size * 0.065);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (!facingRight) {
+    ctx.scale(-1, 1);
+  }
+
+  // === 1. Arrow Quiver Peeking Over Back Shoulder + Flowing Forest Cloak ===
+  if (!hurt) {
+    ctx.save();
+    ctx.translate(-r * 0.36, -r * 0.05);
+    ctx.rotate(-0.52);
+    ctx.fillStyle = colLeather;
+    ctx.fillRect(-r * 0.1, -r * 0.25, r * 0.2, r * 0.4);
+    for (const ax of [-r * 0.06, 0, r * 0.06]) {
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(ax - r * 0.015, -r * 0.44, r * 0.03, r * 0.22);
+      ctx.fillStyle = ax === 0 ? '#ef4444' : '#f8fafc';
+      ctx.fillRect(ax - r * 0.04, -r * 0.48, r * 0.08, r * 0.09);
+    }
+    ctx.restore();
+  }
+
+  ctx.fillStyle = colGreenDark;
+  ctx.strokeStyle = '#1b3519';
+  ctx.lineWidth = Math.max(1.2, r * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.4, r * 0.06);
+  ctx.lineTo(r * 0.4, r * 0.06);
+  ctx.quadraticCurveTo(r * 0.56, r * 0.46, r * 0.54, r * 0.72);
+  ctx.lineTo(-r * 0.78, r * 0.68);
+  ctx.quadraticCurveTo(-r * 0.82, r * 0.38, -r * 0.4, r * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // === 2. Knee-Padded Trousers & Fur-Cuffed Laced Leather Boots ===
+  const drawBoot = (bx: number, by: number) => {
+    ctx.fillStyle = '#5c4734';
+    ctx.fillRect(bx - r * 0.14, by - r * 0.26, r * 0.28, r * 0.18);
+    // Fur cuff
+    ctx.fillStyle = '#cbb999';
+    ctx.beginPath();
+    ctx.roundRect(bx - r * 0.16, by - r * 0.13, r * 0.32, r * 0.085, r * 0.04);
+    ctx.fill();
+    // Laced leather boot
+    ctx.fillStyle = colLeather;
+    ctx.strokeStyle = '#3b2210';
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.roundRect(bx - r * 0.15, by - r * 0.06, r * 0.3, r * 0.22, r * 0.07);
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawBoot(-r * 0.21, r * 0.72 + legSwing * 0.45);
+  drawBoot(r * 0.21, r * 0.72 - legSwing * 0.45);
+
+  // === 3. Forest-Green Ranger Tunic + Brown Leather Chest Harness + Golden Scarf ===
+  ctx.fillStyle = colGreen;
+  ctx.strokeStyle = '#1b3519';
+  ctx.lineWidth = Math.max(1.2, r * 0.04);
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.38, r * 0.06, r * 0.76, r * 0.54, r * 0.12);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Brown leather vest/harness + diagonal quiver strap
+    ctx.fillStyle = colLeather;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.34, r * 0.08, r * 0.68, r * 0.3, r * 0.08);
+    ctx.fill();
+    ctx.strokeStyle = '#3b2210';
+    ctx.lineWidth = Math.max(1.5, r * 0.055);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.26, r * 0.1);
+    ctx.lineTo(r * 0.26, r * 0.4);
+    ctx.stroke();
+
+    // Warm Golden Woven Scarf around neck
+    ctx.fillStyle = colTrim;
+    ctx.strokeStyle = '#a16207';
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.1, r * 0.34, r * 0.11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Waist belt + pouch
+    ctx.fillStyle = '#5c3415';
+    ctx.fillRect(-r * 0.4, r * 0.38, r * 0.8, r * 0.09);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-r * 0.065, r * 0.39, r * 0.13, r * 0.07);
+    ctx.fillStyle = colLeather;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.36, r * 0.42, r * 0.2, r * 0.18, r * 0.04);
+    ctx.fill();
+  }
+
+  // === 4. Right Hand on Hip (Confident Ranger Pose) ===
+  ctx.save();
+  ctx.translate(-r * 0.45, r * 0.26);
+  ctx.rotate(0.2 + armSwing * 0.4);
+  ctx.fillStyle = hurt ? '#ffffff' : '#fde2c8';
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.12, -r * 0.06, r * 0.2, r * 0.24, r * 0.07);
+  ctx.fill();
+  ctx.fillStyle = colLeather;
+  ctx.fillRect(-r * 0.13, r * 0.04, r * 0.22, r * 0.14);
+  ctx.restore();
+
+  // === 5. Left Arm Holding Tall Wooden Recurve Longbow! ===
+  ctx.save();
+  ctx.translate(r * 0.48, r * 0.25);
+  ctx.rotate(-0.14 - armSwing * 0.5);
+  ctx.fillStyle = hurt ? '#ffffff' : '#fde2c8';
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.08, -r * 0.07, r * 0.26, r * 0.18, r * 0.06);
+  ctx.fill();
+  ctx.fillStyle = colLeather;
+  ctx.fillRect(0, -r * 0.07, r * 0.15, r * 0.18);
+
+  // Curved Wooden Recurve Longbow + Taut Bowstring
+  ctx.save();
+  ctx.translate(r * 0.26, r * 0.02);
+  // Taut bowstring
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.lineWidth = Math.max(1, r * 0.028);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.12, -r * 0.82);
+  ctx.lineTo(-r * 0.12, r * 0.72);
+  ctx.stroke();
+
+  // Curved bow stave
+  ctx.strokeStyle = hurt ? '#ffffff' : '#8c582b';
+  ctx.lineWidth = Math.max(2.6, r * 0.095);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.12, -r * 0.82);
+  ctx.quadraticCurveTo(r * 0.22, -r * 0.42, r * 0.08, -r * 0.04);
+  ctx.quadraticCurveTo(r * 0.22, r * 0.36, -r * 0.12, r * 0.72);
+  ctx.stroke();
+
+  // Gold bow limb accents
+  if (!hurt) {
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.2, r * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.12, -r * 0.24);
+    ctx.lineTo(r * 0.08, -r * 0.04);
+    ctx.lineTo(r * 0.12, r * 0.16);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // === 6. Forest-Green Ranger Hood + Spiky Hair + Hawk Feather & Twin Leaves ===
+  // Hood backdrop
+  ctx.fillStyle = colGreen;
+  ctx.strokeStyle = colGreenDark;
+  ctx.lineWidth = Math.max(1.4, r * 0.046);
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.34, r * 0.62, r * 0.56, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Spiky brown hair peeking out
+  ctx.fillStyle = hurt ? '#ffffff' : '#52311d';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.48, -r * 0.36);
+  ctx.lineTo(-r * 0.66, -r * 0.52);
+  ctx.lineTo(-r * 0.48, -r * 0.64);
+  ctx.lineTo(-r * 0.58, -r * 0.86);
+  ctx.lineTo(-r * 0.2, -r * 0.76);
+  ctx.lineTo(r * 0.46, -r * 0.62);
+  ctx.lineTo(r * 0.48, -r * 0.34);
+  ctx.closePath();
+  ctx.fill();
+
+  // Face
+  ctx.fillStyle = hurt ? '#ffffff' : '#fde2c8';
+  ctx.strokeStyle = '#7c5338';
+  ctx.lineWidth = Math.max(1.1, r * 0.036);
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.26, r * 0.44, r * 0.38, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Spiky bangs
+    ctx.fillStyle = '#52311d';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.42, -r * 0.46);
+    ctx.lineTo(-r * 0.24, -r * 0.32);
+    ctx.lineTo(-r * 0.08, -r * 0.52);
+    ctx.lineTo(r * 0.08, -r * 0.32);
+    ctx.lineTo(r * 0.26, -r * 0.5);
+    ctx.lineTo(r * 0.42, -r * 0.44);
+    ctx.lineTo(r * 0.42, -r * 0.62);
+    ctx.lineTo(-r * 0.42, -r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright energetic brown eyes + rosy cheeks + wide happy grin
+    for (const ex of [-r * 0.18, r * 0.18]) {
+      ctx.fillStyle = '#3b1f14';
+      ctx.beginPath();
+      ctx.ellipse(ex, -r * 0.23, r * 0.095, r * 0.115, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - r * 0.03, -r * 0.27, r * 0.036, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.28, -r * 0.12, r * 0.075, r * 0.042, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.28, -r * 0.12, r * 0.075, r * 0.042, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.1, r * 0.115, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-r * 0.09, -r * 0.095, r * 0.18, r * 0.035);
+  }
+
+  // Ranger Hood Crown + Curved Brown Leather Hat Brim + Striped Hawk Feather & Leaves
+  ctx.fillStyle = colGreen;
+  ctx.strokeStyle = colGreenDark;
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.5, -r * 0.64);
+  ctx.quadraticCurveTo(0, -r * 1.18, r * 0.5, -r * 0.64);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Curved leather brim
+  ctx.fillStyle = colLeather;
+  ctx.strokeStyle = '#3b2210';
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.52, -r * 0.62);
+  ctx.quadraticCurveTo(0, -r * 0.84, r * 0.54, -r * 0.54);
+  ctx.lineTo(r * 0.48, -r * 0.44);
+  ctx.quadraticCurveTo(0, -r * 0.72, -r * 0.48, -r * 0.54);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Striped brown-and-white hawk feather + twin fresh green leaves!
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = Math.max(1, r * 0.032);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.34, -r * 0.68);
+    ctx.quadraticCurveTo(r * 0.46, -r * 1.16, r * 0.66, -r * 1.24);
+    ctx.quadraticCurveTo(r * 0.62, -r * 0.96, r * 0.42, -r * 0.66);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Brown feather tip stripe
+    ctx.fillStyle = '#92400e';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.5, -r * 1.06);
+    ctx.lineTo(r * 0.66, -r * 1.24);
+    ctx.lineTo(r * 0.61, -r * 1.02);
+    ctx.closePath();
+    ctx.fill();
+    // Twin fresh green leaves
+    ctx.fillStyle = '#84cc16';
+    ctx.beginPath();
+    ctx.ellipse(r * 0.56, -r * 0.82, r * 0.11, r * 0.055, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.58, -r * 0.72, r * 0.09, r * 0.045, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
+
+  if (opts?.isPartner) {
+    ctx.save();
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(x - 18, y - size * 0.95, 36, 13);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('夥伴', x, y - size * 0.95 + 10);
+    ctx.restore();
+  }
+}
+
+/**
+ * Custom Chibi RPG Starlight Wizard sprite for 阿麟叔叔 (Uncle Alin), faithfully matching uploaded Image 3:
+ * - Tall bent indigo-blue Wizard Hat speckled with gold stars & crescent moon, wide gold-trimmed brim & dangling star charm
+ * - Indigo-purple rune-trimmed wizard robe, crimson shoulder capelet, belt grimoire spellbook, cyan & magenta potions, curled wizard boots
+ * - Golden Winged Crystal Staff with shimmering iridescent pearl orb + swirling cyan-gold arcane stardust!
+ */
+function drawUncleAlinWizardSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  facingRight: boolean,
+  walkPhase: number,
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
+) {
+  const r = size * 0.54;
+  const bob = Math.sin(walkPhase) * size * 0.065;
+  const legSwing = Math.sin(walkPhase) * r * 0.15;
+  const armSwing = Math.sin(walkPhase) * 0.12;
+  const hurt = Boolean(opts?.hurtFlash);
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+
+  const colIndigo = hurt ? '#ffffff' : skin ? skin.primary : '#464b91';
+  const colIndigoDark = hurt ? '#ffffff' : skin ? skin.secondary : '#2d3166';
+  const colCape = hurt ? '#ffffff' : skin ? skin.secondary : '#b91c1c';
+  const colTrim = hurt ? '#ffffff' : skin ? skin.accent : '#facc15';
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.84 - bob, r * 0.65, r * 0.21, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (opts?.invincible) {
+    const hue = (Date.now() / 5) % 360;
+    ctx.strokeStyle = `hsl(${hue}, 100%, 62%)`;
+    ctx.lineWidth = Math.max(2.5, size * 0.065);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (!facingRight) {
+    ctx.scale(-1, 1);
+  }
+
+  // === 1. Crimson-Lined Flowing Wizard Cape ===
+  ctx.fillStyle = colCape;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.42, r * 0.06);
+  ctx.lineTo(r * 0.42, r * 0.06);
+  ctx.quadraticCurveTo(r * 0.72, r * 0.42, r * 0.66, r * 0.7);
+  ctx.lineTo(-r * 0.66, r * 0.7);
+  ctx.quadraticCurveTo(-r * 0.72, r * 0.42, -r * 0.42, r * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // === 2. Charcoal Trousers & Curled-Toe Pointed Wizard Boots ===
+  const drawWizardBoot = (bx: number, by: number, dir: number) => {
+    ctx.fillStyle = '#3f3b4a';
+    ctx.fillRect(bx - r * 0.13, by - r * 0.26, r * 0.26, r * 0.18);
+    ctx.fillStyle = '#262336';
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.beginPath();
+    ctx.moveTo(bx - dir * r * 0.14, by - r * 0.08);
+    ctx.lineTo(bx + dir * r * 0.14, by - r * 0.08);
+    ctx.lineTo(bx + dir * r * 0.22, by + r * 0.12);
+    ctx.lineTo(bx - dir * r * 0.14, by + r * 0.14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawWizardBoot(-r * 0.2, r * 0.72 + legSwing * 0.45, -1);
+  drawWizardBoot(r * 0.2, r * 0.72 - legSwing * 0.45, 1);
+
+  // === 3. Indigo Starlight Wizard Robe + Crimson Capelet + Belt Spellbook & Potions ===
+  ctx.fillStyle = colIndigo;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.2, r * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.36, r * 0.06);
+  ctx.lineTo(r * 0.36, r * 0.06);
+  ctx.lineTo(r * 0.48, r * 0.64);
+  ctx.lineTo(0, r * 0.56);
+  ctx.lineTo(-r * 0.48, r * 0.64);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Center purple-gold robe clasps
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.2, r * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.07, r * 0.12);
+    ctx.lineTo(-r * 0.07, r * 0.38);
+    ctx.moveTo(r * 0.07, r * 0.12);
+    ctx.lineTo(r * 0.07, r * 0.38);
+    ctx.stroke();
+
+    // Crimson shoulder capelet with jewel clasps
+    ctx.fillStyle = colCape;
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.09, r * 0.44, r * 0.11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.1, r * 0.036);
+    ctx.stroke();
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-r * 0.19, r * 0.06, r * 0.07, r * 0.07);
+    ctx.fillStyle = '#f472b6';
+    ctx.fillRect(r * 0.12, r * 0.06, r * 0.07, r * 0.07);
+
+    // Woven brown belt + Spellbook Grimoire + Glowing Blue & Pink Mana Potions!
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(-r * 0.41, r * 0.35, r * 0.82, r * 0.095);
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1.2, r * 0.04);
+    ctx.strokeRect(-r * 0.08, r * 0.355, r * 0.16, r * 0.085);
+
+    // Chained Grimoire Spellbook (left hip)
+    ctx.fillStyle = '#925829';
+    ctx.strokeStyle = colTrim;
+    ctx.lineWidth = Math.max(1, r * 0.032);
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.44, r * 0.4, r * 0.22, r * 0.23, r * 0.04);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing Cyan & Magenta Mana Potions (right hip)
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(r * 0.26, r * 0.51, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ec4899';
+    ctx.beginPath();
+    ctx.arc(r * 0.38, r * 0.49, r * 0.072, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // === 4. Right Arm Holding Golden Winged Pearl-Orb Staff! ===
+  ctx.save();
+  ctx.translate(-r * 0.48, r * 0.24);
+  ctx.rotate(0.12 + armSwing);
+  ctx.fillStyle = colIndigo;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.3, r * 0.045);
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.18, -r * 0.08, r * 0.28, r * 0.26, r * 0.08);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fde2c8';
+  ctx.beginPath();
+  ctx.arc(-r * 0.16, r * 0.11, r * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden Winged Crystal Staff
+  ctx.save();
+  ctx.translate(-r * 0.2, r * 0.1);
+  ctx.rotate(-0.14);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(-r * 0.038, -r * 0.72, r * 0.076, r * 1.44);
+  // Twin golden wings at staff head
+  ctx.fillStyle = colTrim;
+  ctx.strokeStyle = '#a16207';
+  ctx.lineWidth = Math.max(1, r * 0.032);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.68);
+    ctx.quadraticCurveTo(side * r * 0.26, -r * 0.74, side * r * 0.3, -r * 0.94);
+    ctx.quadraticCurveTo(side * r * 0.14, -r * 0.86, 0, -r * 0.74);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Shimmering iridescent pearl/rainbow crystal orb
+  const pearlGrad = ctx.createRadialGradient(-r * 0.05, -r * 0.9, r * 0.02, 0, -r * 0.86, r * 0.21);
+  pearlGrad.addColorStop(0, '#ffffff');
+  pearlGrad.addColorStop(0.45, '#e0f2fe');
+  pearlGrad.addColorStop(0.78, '#c084fc');
+  pearlGrad.addColorStop(1, 'rgba(56, 189, 248, 0.25)');
+  ctx.fillStyle = pearlGrad;
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.86, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  // === 5. Left Arm Conjuring Swirling Cyan-Gold Arcane Stardust! ===
+  ctx.save();
+  ctx.translate(r * 0.46, r * 0.24);
+  ctx.rotate(-0.2 - armSwing);
+  ctx.fillStyle = colIndigo;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.3, r * 0.045);
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.08, -r * 0.08, r * 0.28, r * 0.26, r * 0.08);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fde2c8';
+  ctx.beginPath();
+  ctx.arc(r * 0.2, r * 0.08, r * 0.095, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (!hurt) {
+    const t = Date.now() * 0.006;
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.75)';
+    ctx.lineWidth = Math.max(1.4, r * 0.045);
+    ctx.beginPath();
+    ctx.arc(r * 0.24, -r * 0.08, r * 0.22, t % (Math.PI * 2), (t % (Math.PI * 2)) + Math.PI * 1.2);
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(r * 0.24, -r * 0.08, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // === 6. Messy Dark Hair + Joyful Chibi Face ===
+  ctx.fillStyle = hurt ? '#ffffff' : '#2c2019';
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.34, r * 0.54, r * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = hurt ? '#ffffff' : '#fde2c8';
+  ctx.strokeStyle = '#7c5338';
+  ctx.lineWidth = Math.max(1.1, r * 0.036);
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.25, r * 0.44, r * 0.37, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    ctx.fillStyle = '#2c2019';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.44, -r * 0.42);
+    ctx.lineTo(-r * 0.26, -r * 0.3);
+    ctx.lineTo(-r * 0.1, -r * 0.48);
+    ctx.lineTo(r * 0.06, -r * 0.3);
+    ctx.lineTo(r * 0.24, -r * 0.48);
+    ctx.lineTo(r * 0.44, -r * 0.4);
+    ctx.lineTo(r * 0.44, -r * 0.56);
+    ctx.lineTo(-r * 0.44, -r * 0.56);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const ex of [-r * 0.18, r * 0.18]) {
+      ctx.fillStyle = '#3b1f14';
+      ctx.beginPath();
+      ctx.ellipse(ex, -r * 0.23, r * 0.095, r * 0.115, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ex - r * 0.03, -r * 0.27, r * 0.036, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.28, -r * 0.12, r * 0.075, r * 0.042, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.28, -r * 0.12, r * 0.075, r * 0.042, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.1, r * 0.12, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fda4af';
+    ctx.beginPath();
+    ctx.ellipse(0, -r * 0.035, r * 0.065, r * 0.03, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // === 7. Iconic Wide-Brimmed Bent Starlight Wizard Hat + Dangling Gold Star Charm! ===
+  // Wide curved hat brim
+  ctx.fillStyle = colIndigo;
+  ctx.strokeStyle = colTrim;
+  ctx.lineWidth = Math.max(1.5, r * 0.048);
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.54, r * 0.92, r * 0.24, 0.02, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tall bent wizard cone
+  ctx.fillStyle = colIndigo;
+  ctx.strokeStyle = colIndigoDark;
+  ctx.lineWidth = Math.max(1.3, r * 0.042);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.48, -r * 0.58);
+  ctx.quadraticCurveTo(-r * 0.22, -r * 1.18, r * 0.18, -r * 1.38);
+  ctx.quadraticCurveTo(r * 0.44, -r * 1.24, r * 0.56, -r * 0.96);
+  ctx.lineTo(r * 0.46, -r * 0.58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!hurt) {
+    // Brown hatband + golden diamond emblem
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.48, -r * 0.72, r * 0.96, r * 0.14, r * 0.05);
+    ctx.fill();
+    ctx.fillStyle = colTrim;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.84);
+    ctx.lineTo(r * 0.13, -r * 0.66);
+    ctx.lineTo(0, -r * 0.56);
+    ctx.lineTo(-r * 0.13, -r * 0.66);
+    ctx.closePath();
+    ctx.fill();
+
+    // Golden stars & crescent moon on hat
+    ctx.fillStyle = colTrim;
+    ctx.beginPath();
+    ctx.arc(-r * 0.16, -r * 0.94, r * 0.055, 0, Math.PI * 2);
+    ctx.arc(r * 0.08, -r * 1.12, r * 0.048, 0, Math.PI * 2);
+    ctx.fill();
+    // Crescent moon
+    ctx.beginPath();
+    ctx.arc(r * 0.26, -r * 0.88, r * 0.075, 0.3, Math.PI * 1.6);
+    ctx.fill();
+
+    // Dangling golden star charm off the drooping hat tip!
+    ctx.fillStyle = colTrim;
+    ctx.strokeStyle = '#a16207';
+    ctx.lineWidth = Math.max(0.9, r * 0.028);
+    ctx.beginPath();
+    const sx = r * 0.6;
+    const sy = -r * 0.86;
+    for (let i = 0; i < 10; i++) {
+      const ang = (i * Math.PI) / 5 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r * 0.12 : r * 0.052;
+      const px2 = sx + Math.cos(ang) * rad;
+      const py2 = sy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px2, py2);
+      else ctx.lineTo(px2, py2);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
+
+  if (opts?.isPartner) {
+    ctx.save();
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(x - 18, y - size * 0.95, 36, 13);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('夥伴', x, y - size * 0.95 + 10);
+    ctx.restore();
+  }
+}
+
 export function drawCharacterSprite(
   ctx: CanvasRenderingContext2D,
   charId: CharacterId,
@@ -2390,134 +3428,34 @@ export function drawCharacterSprite(
   walkPhase: number,
   opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
 ) {
-  if (charId === 'lin_salmon') {
-    drawLinSalmonHeroSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-  if (charId === 'lin_enyu') {
-    drawLinEnyuHeroSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-  if (charId === 'lin_dad') {
-    drawLinDadMageSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-  if (charId === 'lin_mom') {
-    drawLinMomClericSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-  if (charId === 'uncle_rourou') {
-    drawUncleRourouBardSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-  if (charId === 'uncle_lanzai') {
-    drawUncleLanzaiBarbarianSprite(ctx, x, y, size, facingRight, walkPhase, opts);
-    return;
-  }
-
-  const def = CHARACTERS[charId];
-  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
-  const s = size / 16; // 16x16 pixel grid
-  const bob = Math.sin(walkPhase) * s * 1.1;
-
-  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
-
-  ctx.save();
-  ctx.translate(x, y + bob);
-
-  // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  ctx.fillRect(-size * 0.42, size * 0.36 - bob, size * 0.84, size * 0.22);
-
-  // Invincible rainbow aura
-  if (opts?.invincible) {
-    const hue = (Date.now() / 5) % 360;
-    ctx.strokeStyle = `hsl(${hue}, 100%, 60%)`;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(-size * 0.58, -size * 0.58, size * 1.16, size * 1.16);
-  }
-
-  if (!facingRight) {
-    ctx.scale(-1, 1);
-  }
-
-  const ox = -size / 2;
-  const oy = -size / 2;
-
-  // Outline block
-  px(ctx, ox + 2 * s, oy + 0 * s, 12 * s, 16 * s, '#18181b');
-
-  // Legs (animated)
-  const legShift = Math.sin(walkPhase) * s * 1.5;
-  px(ctx, ox + 4 * s, oy + 12 * s + legShift * 0.5, 3.5 * s, 3.5 * s, skin ? skin.secondary : '#2e3a4e');
-  px(ctx, ox + 8.5 * s, oy + 12 * s - legShift * 0.5, 3.5 * s, 3.5 * s, skin ? skin.secondary : '#253042');
-
-  // Torso (Minecraft blocky shirt — recolored by equipped skin!)
-  px(
-    ctx,
-    ox + 3 * s,
-    oy + 7 * s,
-    10 * s,
-    5.5 * s,
-    opts?.hurtFlash ? '#ffffff' : skin ? skin.primary : def.primaryColor
-  );
-
-  // Shirt detail per remaining voxel character (uncle_ashe, uncle_alin, uncle_jianda)
-  if (charId === 'uncle_ashe') {
-    // Green snake hoodie stripe
-    px(ctx, ox + 7.2 * s, oy + 7 * s, 1.6 * s, 5.5 * s, '#86efac');
-    px(ctx, ox + 4.5 * s, oy + 9 * s, 7 * s, 1.2 * s, '#14532d');
-  } else if (charId === 'uncle_alin') {
-    // Four-kids dad carrier diagonal strap!
-    px(ctx, ox + 3.5 * s, oy + 7.2 * s, 2.2 * s, 5 * s, '#7c2d12');
-    px(ctx, ox + 6 * s, oy + 8.5 * s, 4.5 * s, 2.8 * s, '#fef3c7');
-  } else if (charId === 'uncle_jianda') {
-    // Basketball jersey trim + number
-    px(ctx, ox + 3.5 * s, oy + 7 * s, 9 * s, 1.2 * s, '#ffffff');
-    px(ctx, ox + 6.5 * s, oy + 8.5 * s, 3 * s, 3 * s, '#fef08a');
-  }
-
-  // Arms
-  px(ctx, ox + 1.5 * s, oy + 7.5 * s - legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
-  px(ctx, ox + 12.5 * s, oy + 7.5 * s + legShift * 0.4, 2 * s, 4.5 * s, def.skinColor);
-
-  // Head
-  px(ctx, ox + 3 * s, oy + 1 * s, 10 * s, 6.5 * s, opts?.hurtFlash ? '#ffffff' : def.skinColor);
-  // Hair
-  px(ctx, ox + 3 * s, oy + 1 * s, 10 * s, 2.2 * s, def.hairColor);
-  px(ctx, ox + 3 * s, oy + 1 * s, 1.8 * s, 4 * s, def.hairColor);
-
-  // Eyes
-  if (charId === 'uncle_ashe') {
-    // Sleepy half-closed hibernation eyes!
-    px(ctx, ox + 5.2 * s, oy + 4.4 * s, 2 * s, 0.9 * s, '#111827');
-    px(ctx, ox + 9.2 * s, oy + 4.4 * s, 2 * s, 0.9 * s, '#111827');
-  } else {
-    px(ctx, ox + 5.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
-    px(ctx, ox + 9.5 * s, oy + 4 * s, 1.5 * s, 1.5 * s, '#111827');
-  }
-
-  // Character-specific facial details
-  if (charId === 'uncle_jianda') {
-    // Basketball sweat headband!
-    px(ctx, ox + 3 * s, oy + 2.5 * s, 10 * s, 1.1 * s, '#ef4444');
-  }
-
-  ctx.restore();
-
-  // Cosmetic skin accessory (floating crown/sakura/halo/crystal - purely visual!)
-  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
-
-  // Partner badge
-  if (opts?.isPartner) {
-    ctx.save();
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(x - 18, y - size * 0.95, 36, 13);
-    ctx.fillStyle = '#fde047';
-    ctx.fillText('夥伴', x, y - size * 0.95 + 10);
-    ctx.restore();
+  switch (charId) {
+    case 'lin_salmon':
+      drawLinSalmonHeroSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'lin_enyu':
+      drawLinEnyuHeroSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'lin_dad':
+      drawLinDadMageSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'lin_mom':
+      drawLinMomClericSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'uncle_rourou':
+      drawUncleRourouBardSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'uncle_lanzai':
+      drawUncleLanzaiBarbarianSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'uncle_jianda':
+      drawUncleJiandaKnightSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'uncle_ashe':
+      drawUncleAsheRangerSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
+    case 'uncle_alin':
+      drawUncleAlinWizardSprite(ctx, x, y, size, facingRight, walkPhase, opts);
+      return;
   }
 }
 
