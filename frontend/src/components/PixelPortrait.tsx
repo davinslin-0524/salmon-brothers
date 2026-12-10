@@ -16,7 +16,8 @@ export const PixelPortrait: React.FC<Props> = ({ kind, id, size = 48 }) => {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const isSmoothHero = kind === 'character' && id === 'lin_salmon';
+    const isSmoothHero =
+      kind === 'character' && (id === 'lin_salmon' || id === 'lin_enyu' || id === 'lin_dad');
     ctx.imageSmoothingEnabled = isSmoothHero;
     ctx.clearRect(0, 0, size, size);
 
@@ -26,7 +27,7 @@ export const PixelPortrait: React.FC<Props> = ({ kind, id, size = 48 }) => {
         id as CharacterId,
         size / 2,
         size / 2 + (isSmoothHero ? 3 : 2),
-        size * (isSmoothHero ? 0.84 : 0.78),
+        size * (isSmoothHero ? 0.82 : 0.78),
         true,
         0
       );
@@ -37,13 +38,16 @@ export const PixelPortrait: React.FC<Props> = ({ kind, id, size = 48 }) => {
     }
   }, [kind, id, size]);
 
+  const smoothPortrait =
+    kind === 'character' && (id === 'lin_salmon' || id === 'lin_enyu' || id === 'lin_dad');
+
   return (
     <canvas
       ref={ref}
       width={size}
       height={size}
       style={{
-        imageRendering: kind === 'character' && id === 'lin_salmon' ? 'auto' : 'pixelated',
+        imageRendering: smoothPortrait ? 'auto' : 'pixelated',
         display: 'block',
       }}
     />
