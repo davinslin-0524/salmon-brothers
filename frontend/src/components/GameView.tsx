@@ -597,10 +597,10 @@ export const GameView: React.FC<Props> = ({
               {/* Adaptive Mini Controls (Speed, Codex, BGM toggle, SFX toggle, Pause) */}
               <div style={{ display: 'flex', gap: isPhone ? 3 : 4 }}>
                 <button
-                  className="mc-btn"
+                  className={`mc-btn ${hud.speedMult === 2 ? 'mc-btn-gold' : hud.speedMult === 1.5 ? 'mc-btn-cyan' : ''}`}
                   style={{ padding: btnPad, fontSize: btnFont }}
                   onClick={() => engineRef.current?.toggleSpeed()}
-                  title="切換倍速"
+                  title="切換遊戲速度（1x / 1.5x / 2x）"
                 >
                   {hud.speedMult}x
                 </button>
@@ -1391,6 +1391,26 @@ export const GameView: React.FC<Props> = ({
                   <div style={{ fontSize: 13, color: '#4ade80', marginBottom: 12 }}>{saveFeedback}</div>
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', marginBottom: 4, fontWeight: 800 }}>
+                      ⏩ 遊戲速度設定
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                      {([1, 1.5, 2] as const).map((spd) => {
+                        const active = hud.speedMult === spd;
+                        return (
+                          <button
+                            key={spd}
+                            className={`mc-btn ${active ? (spd === 2 ? 'mc-btn-gold' : 'mc-btn-cyan') : ''}`}
+                            style={{ fontSize: 13, padding: '6px 8px' }}
+                            onClick={() => engineRef.current?.setSpeed(spd)}
+                          >
+                            {spd} 倍速
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <button
                       className={`mc-btn ${bgmMuted ? '' : 'mc-btn-cyan'}`}

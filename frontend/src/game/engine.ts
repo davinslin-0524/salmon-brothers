@@ -1139,8 +1139,15 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public setSpeed(mult: 1 | 1.5 | 2) {
+    this.speedMult = mult;
+    this.emitHud();
+  }
+
   public toggleSpeed() {
-    this.speedMult = this.speedMult === 1 ? 2 : 1;
+    const speeds: (1 | 1.5 | 2)[] = [1, 1.5, 2];
+    const idx = speeds.indexOf(this.speedMult as 1 | 1.5 | 2);
+    this.speedMult = speeds[(idx + 1) % speeds.length];
     this.emitHud();
   }
 
@@ -4400,7 +4407,7 @@ export class GameEngine {
     // Lowered item drop rate (0.5% normal mobs, 14% elites) so items feel rare & valuable
     const itemDropChance = e.isElite ? 0.14 : 0.005;
     if (Math.random() < itemDropChance) {
-      const itemId = ITEM_IDS[Math.floor(Math.random() * ITEM_IDS.length)];
+      const itemId = this.rollRandomItemId();
       this.pickups.push({
         x: e.x,
         y: e.y,
@@ -4410,6 +4417,27 @@ export class GameEngine {
         bobOffset: Math.random() * 6,
       });
     }
+  }
+
+  // Weighted item roll: Revive Totem is much rarer (~4% base, ~1% if already holding one)
+  // vs ~24% each for heal / invincible / freeze / magnet.
+  private rollRandomItemId(): ItemId {
+    const alreadyHasRevive = this.items.includes('revive');
+    const weights: Record<ItemId, number> = {
+      revive: alreadyHasRevive ? 1 : 4,
+      heal: 24,
+      invincible: 24,
+      freeze: 24,
+      magnet: 24,
+    };
+    let total = 0;
+    for (const id of ITEM_IDS) total += weights[id];
+    let r = Math.random() * total;
+    for (const id of ITEM_IDS) {
+      r -= weights[id];
+      if (r <= 0) return id;
+    }
+    return 'heal';
   }
 
   private updatePickups(dt: number) {
@@ -4593,8 +4621,8 @@ export class GameEngine {
       }
     }
 
-    // Final slot is ALWAYS 1 Item choice!
-    const pickedItemId = ITEM_IDS[Math.floor(Math.random() * ITEM_IDS.length)];
+    // Final slot is ALWAYS 1 Item choice (Revive Totem has lowered weighted probability)!
+    const pickedItemId = this.rollRandomItemId();
     choices.push({
       uid: nextUid('choice'),
       weaponId: BASE_WEAPON_IDS[0],
