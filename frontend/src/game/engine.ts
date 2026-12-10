@@ -1,12 +1,14 @@
 import { soundEngine } from './audio';
 import {
   BASE_WEAPON_IDS,
+  calcNextLevelXp,
   canFuseWeapons,
   CHARACTERS,
   computeElementSets,
   DEVIL_PACT_IDS,
   DEVIL_PACTS,
   ELEMENT_SETS,
+  getDifficultyDef,
   getPairSynergy,
   getWeaponMaxLevel,
   HIDDEN_SECRETS,
@@ -14,6 +16,7 @@ import {
   ITEMS,
   MAP_LAYOUTS,
   MAX_WEAPON_SLOTS,
+  MINI_BOSS_INTERVAL_SECONDS,
   STAGE_DURATION_SECONDS,
   STAGES,
   WEAPONS,
@@ -33,6 +36,7 @@ import {
   BossChestRewardItem,
   CharacterId,
   DevilPactId,
+  DifficultyTier,
   HiddenSecretId,
   HudSnapshot,
   ItemId,
@@ -42,6 +46,7 @@ import {
   PlayerUpgrades,
   Season,
   SerializableMidRunState,
+  SkinId,
   SynergyDef,
   WeaponElement,
   WeaponId,
@@ -328,6 +333,9 @@ export class GameEngine {
   private partnerId: CharacterId;
   private upgrades: PlayerUpgrades;
   private synergy: SynergyDef;
+  private difficultyTier: DifficultyTier = 1;
+  private skinId: SkinId = 'classic';
+  private partnerSkinId: SkinId = 'classic';
   private worldSeed: number;
   private spawnSafeX = 0;
   private spawnSafeY = 0;
@@ -368,7 +376,7 @@ export class GameEngine {
   private maxHp = 10;
   private level = 1;
   private xp = 0;
-  private xpToNext = 22;
+  private xpToNext = calcNextLevelXp(1);
   private gold = 0;
   private kills = 0;
   private elapsedSeconds = 0;
@@ -452,6 +460,9 @@ export class GameEngine {
       stageId: number;
       characterId: CharacterId;
       partnerId: CharacterId;
+      difficultyTier?: DifficultyTier;
+      skinId?: SkinId;
+      partnerSkinId?: SkinId;
       mapLayout?: MapLayoutChoice;
       upgrades: PlayerUpgrades;
       restoredState?: SerializableMidRunState | null;
@@ -467,6 +478,9 @@ export class GameEngine {
     this.stageId = config.restoredState ? config.restoredState.stageId : config.stageId;
     this.characterId = config.restoredState ? config.restoredState.characterId : config.characterId;
     this.partnerId = config.restoredState ? config.restoredState.partnerId : config.partnerId;
+    this.difficultyTier = config.restoredState?.difficultyTier ?? config.difficultyTier ?? 1;
+    this.skinId = config.restoredState?.skinId ?? config.skinId ?? 'classic';
+    this.partnerSkinId = config.restoredState?.partnerSkinId ?? config.partnerSkinId ?? 'classic';
     this.upgrades = config.upgrades;
     this.synergy = getPairSynergy(this.characterId, this.partnerId);
     this.ultMaxCooldown = this.synergy.id === 'brothers_bond' ? 17 : 20;
@@ -982,13 +996,15 @@ export class GameEngine {
     this.goblinEventTimer = 115;
     this.charPassiveTimer = this.characterId === 'uncle_rourou' ? 20 : 30;
     this.currentWaveTier = 1;
+    this.xpToNext = calcNextLevelXp(1);
     this.dinoSpawnTimer = 30;
     this.dinoWaveCount = 0;
     this.fusionAnims = [];
     const startSeason = this.getSeasonAt(spawnX, spawnY);
     const layoutDef = MAP_LAYOUTS.find((l) => l.id === this.mapLayout) ?? MAP_LAYOUTS[0];
+    const diffDef = getDifficultyDef(this.difficultyTier);
     this.showBanner(
-      `${layoutDef.icon} 地圖【${layoutDef.name}】・${this.synergy.icon}【${this.synergy.name}】・降落 ${SEASON_PALETTES[startSeason].label}`,
+      `${diffDef.icon}【${diffDef.name}】・${layoutDef.icon}${layoutDef.name}・${this.synergy.icon}【${this.synergy.name}】・降落 ${SEASON_PALETTES[startSeason].label}`,
       4.5
     );
   }
@@ -1006,7 +1022,7 @@ export class GameEngine {
     this.gold = s.gold;
     this.kills = s.kills;
     this.elapsedSeconds = s.elapsedSeconds;
-    this.currentWaveTier = Math.min(5, Math.floor(this.elapsedSeconds / 180) + 1);
+    this.currentWaveTier = Math.min(5, Math.floor(this.elapsedSeconds / MINI_BOSS_INTERVAL_SECONDS) + 1);
     this.stageCleared = s.stageCleared;
     this.dinoActive = s.dinoActive;
     this.dinoKilled = s.dinoKilled;
@@ -1043,8 +1059,11 @@ export class GameEngine {
       worldSeed: this.worldSeed,
       mapLayout: this.mapLayout,
       stageId: this.stageId,
+      difficultyTier: this.difficultyTier,
       characterId: this.characterId,
       partnerId: this.partnerId,
+      skinId: this.skinId,
+      partnerSkinId: this.partnerSkinId,
       playerX: this.playerX,
       playerY: this.playerY,
       partnerX: this.partnerX,
@@ -2056,23 +2075,23 @@ export class GameEngine {
     const curMinute = Math.floor(this.elapsedSeconds / 60);
     if (curMinute > this.lastAnnouncedMinute) {
       this.lastAnnouncedMinute = curMinute;
-      if (curMinute <= 10 && curMinute % 3 !== 0) {
+      if (curMinute <= 9 && curMinute % 2 !== 0) {
         const pct = Math.min(50, curMinute * 5);
         this.showBanner(`🔥 第 ${curMinute} 分鐘！怪物數量、血量與速度漸強 +${pct}%（上限 +50%）`, 3.0);
       }
     }
 
-    // Every 3 minutes (180s): Monster Wave Evolution + Named Mini-Boss (paused once Dinosaur arrives!)
-    const nextWave = Math.min(5, Math.floor(this.elapsedSeconds / 180) + 1);
+    // Every 2 minutes (120s): Monster Wave Evolution + Named Mini-Boss (02:00 / 04:00 / 06:00 / 08:00!)
+    const nextWave = Math.min(5, Math.floor(this.elapsedSeconds / MINI_BOSS_INTERVAL_SECONDS) + 1);
     if (nextWave > this.currentWaveTier && !this.dinoActive) {
       this.currentWaveTier = nextWave;
       soundEngine.playBossSpawn();
       const bossName = this.spawnWaveElite(nextWave);
-      this.showBanner(`👑 小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
+      this.showBanner(`👑 第 ${(nextWave - 1) * 2} 分鐘小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
       this.spawnSurroundRing(Math.round((16 + nextWave * 4) * this.getMinuteScale()));
     }
 
-    // 15-minute mark: Stage Clear + Pure Dinosaur Boss Rush (clear all small mobs + stronger Dino every 30s!)
+    // 10-minute mark: Stage Clear + Pure Dinosaur Boss Rush (clear all small mobs + stronger Dino every 30s!)
     if (!this.stageCleared && this.elapsedSeconds >= STAGE_DURATION_SECONDS) {
       this.stageCleared = true;
       this.dinoActive = true;
@@ -2083,7 +2102,7 @@ export class GameEngine {
       this.enemyBullets = [];
       soundEngine.playVictory();
       setTimeout(() => soundEngine.playDinoRoar(), 450);
-      this.showBanner('🎉 撐過 15 分鐘！小怪全數退散！🦖 大Boss【遠古恐龍 Lv.1】降臨（重擊扣血・每 30 秒增援）！', 6);
+      this.showBanner('🎉 撐過 10 分鐘！小怪全數退散！🦖 大Boss【遠古恐龍 Lv.1】降臨（重擊扣血・每 30 秒增援）！', 6);
       this.spawnDinosaur(undefined, 1);
     }
 
@@ -2106,7 +2125,8 @@ export class GameEngine {
       this.postDinoBonusTimer += dt;
       if (this.postDinoBonusTimer >= 10) {
         this.postDinoBonusTimer -= 10;
-        const bonus = 50 + Math.max(0, this.dinoWaveCount - 1) * 15;
+        const diffDef = getDifficultyDef(this.difficultyTier);
+        const bonus = Math.round((50 + Math.max(0, this.dinoWaveCount - 1) * 15) * diffDef.goldMult);
         this.gold += bonus;
         this.addFloatingText(this.playerX, this.playerY - 40, `恐龍生存獎金 +${bonus}G!`, '#fde047', 16);
       }
@@ -3386,17 +3406,18 @@ export class GameEngine {
   }
 
   private updateSpawning(dt: number) {
-    // Once the 15-minute Dinosaur arrives, no normal mobs spawn on the field!
+    // Once the 10-minute Dinosaur arrives, no normal mobs spawn on the field!
     if (this.dinoActive) return;
 
     const minScale = this.getMinuteScale();
-    const maxCap = Math.round(320 * minScale); // 320 -> 480 at +50% cap!
+    const diff = getDifficultyDef(this.difficultyTier);
+    const maxCap = Math.round(320 * minScale * diff.spawnMult);
 
     // Frequent surging surround rings every 26 seconds for genuine challenge!
     this.ringSpawnTimer -= dt;
     if (this.ringSpawnTimer <= 0) {
       this.ringSpawnTimer = 26;
-      this.spawnSurroundRing(Math.round((14 + this.currentWaveTier * 4) * minScale));
+      this.spawnSurroundRing(Math.round((14 + this.currentWaveTier * 4) * minScale * diff.spawnMult));
     }
 
     if (this.enemies.length >= maxCap) return;
@@ -3405,25 +3426,26 @@ export class GameEngine {
 
     const wave = this.currentWaveTier;
     const baseBatch = 5 + wave * 2 + Math.floor(Math.random() * 2);
-    const batchCount = Math.max(1, Math.round(baseBatch * minScale));
+    const batchCount = Math.max(1, Math.round(baseBatch * minScale * diff.spawnMult));
 
     for (let i = 0; i < batchCount; i++) {
       if (this.enemies.length >= maxCap) break;
       const pt = this.findNearbyPlayablePoint(this.playerX, this.playerY, 410, 580, 26);
       if (!pt) continue;
       const kind = this.pickEnemyKind(wave);
-      const isElite = wave >= 2 && Math.random() < 0.04 * wave;
+      const isElite = wave >= 2 && Math.random() < 0.04 * wave * diff.spawnMult;
       this.spawnSingleEnemy(kind, pt.x, pt.y, wave, isElite);
     }
 
-    // Relentless spawn cadence scaled up to +50% faster!
+    // Relentless spawn cadence scaled up to +50% faster + difficulty density!
     const baseInterval = Math.max(0.22, 0.62 - (wave - 1) * 0.09);
-    this.spawnTimer = baseInterval / minScale;
+    this.spawnTimer = baseInterval / (minScale * Math.sqrt(diff.spawnMult));
   }
 
   private spawnSurroundRing(count: number) {
     const wave = this.currentWaveTier;
-    const maxCap = Math.round(320 * this.getMinuteScale());
+    const diff = getDifficultyDef(this.difficultyTier);
+    const maxCap = Math.round(320 * this.getMinuteScale() * diff.spawnMult);
     const radius = 385;
     const kind = this.pickEnemyKind(wave);
     for (let i = 0; i < count; i++) {
@@ -3438,6 +3460,7 @@ export class GameEngine {
 
   private spawnWaveElite(wave: number): string {
     const minScale = this.getMinuteScale();
+    const diff = getDifficultyDef(this.difficultyTier);
     const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
       { kind: 'creeper', name: '巨型苦力怕王', hpMult: 28, speed: 138 },
       { kind: 'witch', name: '暗影女巫領主', hpMult: 38, speed: 132 },
@@ -3451,7 +3474,7 @@ export class GameEngine {
     const sx = pt ? pt.x : this.playerX + (this.playerFacingRight ? 210 : -210);
     const sy = pt ? pt.y : this.playerY;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * minScale);
+    const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * diff.hpMult * minScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: cfg.kind,
@@ -3462,7 +3485,7 @@ export class GameEngine {
       radius: 40,
       hp: maxHp,
       maxHp,
-      speed: cfg.speed * 1.06 * minScale,
+      speed: cfg.speed * 1.06 * diff.speedMult * minScale,
       xpValue: 200 * wave,
       goldChance: 1.0,
       shootTimer: 0.9,
@@ -3491,10 +3514,11 @@ export class GameEngine {
 
   private spawnSingleEnemy(kind: EnemyKind, sx: number, sy: number, wave: number, isElite: boolean) {
     const stage = STAGES[this.stageId - 1] || STAGES[0];
+    const diff = getDifficultyDef(this.difficultyTier);
     const minScale = this.getMinuteScale();
     const waveHpMult = 1 + (wave - 1) * 0.72;
-    const hpScale = stage.difficultyMult * waveHpMult * minScale * (isElite ? 4.0 : 1);
-    const spdScale = (1.05 + (wave - 1) * 0.06) * minScale;
+    const hpScale = stage.difficultyMult * diff.hpMult * waveHpMult * minScale * (isElite ? 4.0 : 1);
+    const spdScale = (1.05 + (wave - 1) * 0.06) * diff.speedMult * minScale;
 
     let baseHp = 24;
     let speed = 82;
@@ -3591,9 +3615,10 @@ export class GameEngine {
     const sx = this.playerX + Math.cos(ang) * 430;
     const sy = this.playerY + Math.sin(ang) * 430;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
+    const diff = getDifficultyDef(this.difficultyTier);
     const hpScale = 1 + (tier - 1) * 0.75;
     const spdScale = 1 + Math.min(1.4, (tier - 1) * 0.14);
-    const maxHp = Math.round(18000 * stage.difficultyMult * hpScale);
+    const maxHp = Math.round(18000 * stage.difficultyMult * diff.hpMult * hpScale);
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: 'dino',
@@ -3604,7 +3629,7 @@ export class GameEngine {
       radius: Math.min(72, 50 + (tier - 1) * 4),
       hp: overrideHp ?? maxHp,
       maxHp,
-      speed: Math.round((210 + this.stageId * 16) * spdScale),
+      speed: Math.round((210 + this.stageId * 16) * spdScale * diff.speedMult),
       xpValue: 800 + (tier - 1) * 300,
       goldChance: 1,
       shootTimer: 99,
@@ -4061,7 +4086,7 @@ export class GameEngine {
         return;
       }
       this.hp = 0;
-      this.triggerGameOver('被 15 分鐘清場恐龍一口吃掉了！');
+      this.triggerGameOver('被 10 分鐘清場恐龍一口吃掉了！');
       return;
     }
 
@@ -4266,7 +4291,8 @@ export class GameEngine {
     if (e.isDino) {
       this.dinoKilled = true;
       const tier = e.dinoTier ?? 1;
-      const bonus = 800 * this.stageId * tier;
+      const diff = getDifficultyDef(this.difficultyTier);
+      const bonus = Math.round(800 * this.stageId * tier * diff.goldMult);
       this.gold += bonus;
       soundEngine.playVictory();
       this.showBanner(`🦖 屠龍成功！擊殺大Boss【恐龍 Lv.${tier}】獲得屠龍賞金 +${bonus}G！`, 5);
@@ -4274,6 +4300,7 @@ export class GameEngine {
     }
 
     const stage = STAGES[this.stageId - 1] || STAGES[0];
+    const diffGoldMult = getDifficultyDef(this.difficultyTier).goldMult;
 
     // Random Event: Treasure Goblin Defeated -> Gold Fountain + Free Reroll!
     if (e.isTreasureGoblin) {
@@ -4295,7 +4322,7 @@ export class GameEngine {
           x: e.x + Math.cos(ang) * d,
           y: e.y + Math.sin(ang) * d,
           kind: 'gold',
-          value: Math.round((20 + this.level * 2) * stage.goldMult),
+          value: Math.round((20 + this.level * 2) * stage.goldMult * diffGoldMult),
           bobOffset: Math.random() * 6,
         });
       }
@@ -4304,7 +4331,7 @@ export class GameEngine {
       return;
     }
 
-    // 3-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest!
+    // 2-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest!
     if (e.isMiniBoss) {
       soundEngine.playBossChest();
       this.shockwaves.push({
@@ -4324,7 +4351,7 @@ export class GameEngine {
           x: e.x + Math.cos(ang) * d,
           y: e.y + Math.sin(ang) * d,
           kind: 'gold',
-          value: Math.round((22 + this.currentWaveTier * 6) * stage.goldMult),
+          value: Math.round((22 + this.currentWaveTier * 6) * stage.goldMult * diffGoldMult),
           bobOffset: Math.random() * 6,
         });
       }
@@ -4365,7 +4392,7 @@ export class GameEngine {
         x: e.x + (Math.random() - 0.5) * 18,
         y: e.y + (Math.random() - 0.5) * 18,
         kind: 'gold',
-        value: Math.round((e.isElite ? 35 : 5 + Math.random() * 6) * stage.goldMult),
+        value: Math.round((e.isElite ? 35 : 5 + Math.random() * 6) * stage.goldMult * diffGoldMult),
         bobOffset: Math.random() * 6,
       });
     }
@@ -4452,12 +4479,13 @@ export class GameEngine {
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
       this.level += 1;
-      this.xpToNext = Math.round(22 + this.level * 15 + Math.pow(this.level, 1.35) * 4);
+      this.xpToNext = calcNextLevelXp(this.level);
 
       this.maxHp += 1;
       this.hp = Math.min(this.maxHp, this.hp + 1);
 
-      const baseLvGold = 20 + this.level * 3;
+      const diffGoldMult = getDifficultyDef(this.difficultyTier).goldMult;
+      const baseLvGold = Math.round((20 + this.level * 3) * diffGoldMult);
       const lvGold = this.characterId === 'lin_dad' ? Math.round(baseLvGold * 1.1) : baseLvGold;
       this.gold += lvGold;
 
@@ -5762,7 +5790,7 @@ export class GameEngine {
       32,
       this.partnerFacingRight,
       this.partnerWalkPhase,
-      { isPartner: true }
+      { isPartner: true, skinId: this.partnerSkinId }
     );
 
     ctx.save();
@@ -5781,6 +5809,7 @@ export class GameEngine {
         hurtFlash: this.hurtIFrames > 0.65,
         invincible: this.invincibleTimer > 0,
         crying: this.cryingAnimTimer > 0,
+        skinId: this.skinId,
       }
     );
     ctx.restore();
@@ -6025,6 +6054,7 @@ export class GameEngine {
       kills: this.kills,
       elapsedSeconds: this.elapsedSeconds,
       stageDuration: STAGE_DURATION_SECONDS,
+      difficultyTier: this.difficultyTier,
       waveTier: this.currentWaveTier,
       waveName: WAVE_NAMES[this.currentWaveTier - 1] || WAVE_NAMES[0],
       season: this.getSeasonAt(this.playerX, this.playerY),

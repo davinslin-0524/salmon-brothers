@@ -7,6 +7,7 @@ import {
   DEVIL_PACTS,
   ELEMENT_SETS,
   findSuperFusionResult,
+  getDifficultyDef,
   ITEMS,
   MAX_BASE_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
@@ -17,10 +18,12 @@ import {
 import { GameEngine } from '../game/engine';
 import {
   CharacterId,
+  DifficultyTier,
   HudSnapshot,
   MapLayoutChoice,
   PlayerProfile,
   SerializableMidRunState,
+  SkinId,
 } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 import { WeaponCodex } from './WeaponCodex';
@@ -28,8 +31,11 @@ import { WeaponCodex } from './WeaponCodex';
 interface Props {
   profile: PlayerProfile;
   stageId: number;
+  difficultyTier?: DifficultyTier;
   characterId: CharacterId;
   partnerId: CharacterId;
+  skinId?: SkinId;
+  partnerSkinId?: SkinId;
   mapLayout?: MapLayoutChoice;
   restoredState?: SerializableMidRunState | null;
   onExitToLobby: (updatedProfile?: PlayerProfile) => void;
@@ -44,8 +50,11 @@ function formatClock(sec: number): string {
 export const GameView: React.FC<Props> = ({
   profile,
   stageId,
+  difficultyTier = 1,
   characterId,
   partnerId,
+  skinId = 'classic',
+  partnerSkinId = 'classic',
   mapLayout,
   restoredState,
   onExitToLobby,
@@ -67,8 +76,11 @@ export const GameView: React.FC<Props> = ({
   );
 
   const actualStageId = restoredState ? restoredState.stageId : stageId;
+  const actualDifficulty: DifficultyTier = restoredState?.difficultyTier ?? difficultyTier;
   const actualCharId = restoredState ? restoredState.characterId : characterId;
   const actualPartnerId = restoredState ? restoredState.partnerId : partnerId;
+  const actualSkinId: SkinId = restoredState?.skinId ?? skinId;
+  const actualPartnerSkinId: SkinId = restoredState?.partnerSkinId ?? partnerSkinId;
 
   useEffect(() => {
     if (!hud?.bossChestEvent) {
@@ -102,8 +114,11 @@ export const GameView: React.FC<Props> = ({
 
     const engine = new GameEngine(canvas, {
       stageId: actualStageId,
+      difficultyTier: actualDifficulty,
       characterId: actualCharId,
       partnerId: actualPartnerId,
+      skinId: actualSkinId,
+      partnerSkinId: actualPartnerSkinId,
       mapLayout,
       upgrades: profile.upgrades,
       restoredState,
@@ -165,6 +180,7 @@ export const GameView: React.FC<Props> = ({
     try {
       const updated = await finishRun({
         stage_id: actualStageId,
+        difficulty_tier: hud.difficultyTier,
         character_id: actualCharId,
         partner_id: actualPartnerId,
         survived_seconds: Math.floor(hud.elapsedSeconds),
@@ -181,6 +197,7 @@ export const GameView: React.FC<Props> = ({
   };
 
   const stageDef = STAGES[actualStageId - 1] || STAGES[0];
+  const diffDef = getDifficultyDef(hud?.difficultyTier ?? actualDifficulty);
 
   // Responsive HUD sizing: scales smoothly across Phone (<640px), iPad/Tablet (640-1099px), and Desktop (1100px+)!
   const isPhone = viewportWidth < 640;
@@ -356,9 +373,22 @@ export const GameView: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Center: Responsive Timer + Season + Wave / Boss */}
+            {/* Center: Responsive Timer + Difficulty + Season + Wave / Boss */}
             <div style={{ textAlign: 'center', lineHeight: 1.15 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4 }}>
+                <span
+                  style={{
+                    fontSize: subFontSize,
+                    fontWeight: 900,
+                    color: diffDef.color,
+                    border: `1px solid ${diffDef.color}`,
+                    padding: '0 4px',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                  }}
+                >
+                  {diffDef.icon}
+                  {diffDef.name}
+                </span>
                 <span
                   style={{
                     fontSize: timerFontSize,
@@ -1265,7 +1295,7 @@ export const GameView: React.FC<Props> = ({
               <div className="mc-panel" style={{ width: 380, padding: 24, textAlign: 'center' }}>
                 <h2 style={{ margin: '0 0 8px', color: '#facc15' }}>⏸ 遊戲暫停</h2>
                 <div style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 10 }}>
-                  存活時間 {formatClock(hud.elapsedSeconds)}・{hud.waveName}・金錢 {hud.gold} G
+                  {stageDef.name}（<span style={{ color: diffDef.color, fontWeight: 900 }}>{diffDef.icon}{diffDef.name}</span>）・存活 {formatClock(hud.elapsedSeconds)}・金錢 {hud.gold} G
                 </div>
                 <div
                   style={{
@@ -1432,11 +1462,14 @@ export const GameView: React.FC<Props> = ({
                   {hud.stageCleared ? '🎉 關卡突破結算！' : '💀 冒險結束'}
                 </h2>
                 <div style={{ color: '#cbd5e1', fontSize: 14, marginTop: 8 }}>{hud.gameOverReason}</div>
+                <div style={{ marginTop: 6, fontSize: 12.5, fontWeight: 900, color: diffDef.color }}>
+                  {stageDef.name} — {diffDef.icon} {diffDef.name}（金幣 x{diffDef.goldMult}）
+                </div>
 
                 <div
                   className="mc-panel"
                   style={{
-                    margin: '18px 0',
+                    margin: '16px 0',
                     padding: 14,
                     background: '#161b26',
                     display: 'grid',
@@ -1452,8 +1485,28 @@ export const GameView: React.FC<Props> = ({
                 </div>
 
                 {hud.stageCleared && actualStageId < 3 && (
-                  <div style={{ color: '#86efac', fontSize: 13, marginBottom: 14, fontWeight: 800 }}>
+                  <div style={{ color: '#86efac', fontSize: 13, marginBottom: 8, fontWeight: 800 }}>
                     🔓 已解鎖第 {actualStageId + 1} 關！
+                  </div>
+                )}
+
+                {hud.stageCleared && hud.difficultyTier < 5 && (
+                  <div style={{ color: '#fde047', fontSize: 13, marginBottom: 8, fontWeight: 900 }}>
+                    🔥 第 {actualStageId} 關已解鎖下一難度：【
+                    {getDifficultyDef((hud.difficultyTier + 1) as DifficultyTier).icon}{' '}
+                    {getDifficultyDef((hud.difficultyTier + 1) as DifficultyTier).name}】可重玩挑戰！
+                  </div>
+                )}
+
+                {hud.stageCleared && hud.difficultyTier >= 2 && !(profile.unlocked_skins ?? []).includes('void') && (
+                  <div style={{ color: '#c084fc', fontSize: 12.5, marginBottom: 8, fontWeight: 900 }}>
+                    🎨 里程碑獎勵：免費解鎖【🌌 虛空星辰】角色造型！
+                  </div>
+                )}
+
+                {hud.dinoKilled && !(profile.unlocked_skins ?? []).includes('golden') && (
+                  <div style={{ color: '#facc15', fontSize: 12.5, marginBottom: 10, fontWeight: 900 }}>
+                    👑 屠龍里程碑獎勵：免費解鎖【👑 黃金屠龍皇】角色造型！
                   </div>
                 )}
 

@@ -1,5 +1,5 @@
-import { CHARACTERS, ITEMS, WEAPONS } from './data';
-import { CharacterId, ItemId, WeaponId } from './types';
+import { CHARACTERS, ITEMS, SKINS, WEAPONS } from './data';
+import { CharacterId, ItemId, SkinId, WeaponId } from './types';
 
 // Helper to draw crisp pixel blocks (Minecraft voxel aesthetic)
 function px(
@@ -14,6 +14,129 @@ function px(
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
+function drawSkinBackdropAura(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  skinId?: SkinId
+) {
+  if (!skinId || skinId === 'classic') return;
+  const skin = SKINS[skinId];
+  if (!skin) return;
+  const r = size * 0.72;
+  ctx.save();
+  const g = ctx.createRadialGradient(x, y, r * 0.15, x, y, r);
+  g.addColorStop(0, skin.auraColor);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSkinCosmeticAccessory(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  skinId?: SkinId
+) {
+  if (!skinId || skinId === 'classic') return;
+  const r = size * 0.56;
+  const t = Date.now() * 0.003;
+  const topY = y - r * 1.06;
+
+  ctx.save();
+  if (skinId === 'golden') {
+    // Floating Royal Golden Crown!
+    const cy = topY - Math.sin(t) * 1.5;
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#854d0e';
+    ctx.lineWidth = Math.max(1.2, r * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.34, cy + r * 0.14);
+    ctx.lineTo(x - r * 0.38, cy - r * 0.18);
+    ctx.lineTo(x - r * 0.14, cy - r * 0.02);
+    ctx.lineTo(x, cy - r * 0.28);
+    ctx.lineTo(x + r * 0.14, cy - r * 0.02);
+    ctx.lineTo(x + r * 0.38, cy - r * 0.18);
+    ctx.lineTo(x + r * 0.34, cy + r * 0.14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(x, cy + r * 0.02, r * 0.06, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skinId === 'sakura') {
+    // Cute Sakura Blossom Hair Ornament + floating petals!
+    const bx = x + r * 0.42;
+    const by = topY + r * 0.28;
+    for (let i = 0; i < 5; i++) {
+      const a = (Math.PI * 2 * i) / 5 + t * 0.3;
+      ctx.fillStyle = i % 2 === 0 ? '#f9a8d4' : '#fbcfe8';
+      ctx.beginPath();
+      ctx.ellipse(bx + Math.cos(a) * r * 0.12, by + Math.sin(a) * r * 0.12, r * 0.09, r * 0.06, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(bx, by, r * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skinId === 'frost') {
+    // Floating Ice Crystal Star Halo
+    const cy = topY - r * 0.06;
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = Math.max(1.3, r * 0.05);
+    for (let i = 0; i < 3; i++) {
+      const a = (Math.PI * i) / 3 + t * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(x - Math.cos(a) * r * 0.2, cy - Math.sin(a) * r * 0.2);
+      ctx.lineTo(x + Math.cos(a) * r * 0.2, cy + Math.sin(a) * r * 0.2);
+      ctx.stroke();
+    }
+  } else if (skinId === 'crimson') {
+    // Blazing Flame Crest
+    const cy = topY;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.18, cy + r * 0.06);
+    ctx.quadraticCurveTo(x - r * 0.22, cy - r * 0.22, x, cy - r * 0.34);
+    ctx.quadraticCurveTo(x + r * 0.22, cy - r * 0.22, x + r * 0.18, cy + r * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(x, cy - r * 0.06, r * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skinId === 'cyber') {
+    // Neon Holographic Halo Ring
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = Math.max(1.8, r * 0.065);
+    ctx.beginPath();
+    ctx.ellipse(x, topY - r * 0.04, r * 0.44, r * 0.12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (skinId === 'void') {
+    // Orbiting Ender Void Diamonds
+    for (let i = 0; i < 2; i++) {
+      const a = t * 1.4 + i * Math.PI;
+      const dx = x + Math.cos(a) * r * 0.64;
+      const dy = y - r * 0.35 + Math.sin(a) * r * 0.18;
+      ctx.fillStyle = '#e879f9';
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - r * 0.11);
+      ctx.lineTo(dx + r * 0.09, dy);
+      ctx.lineTo(dx, dy + r * 0.11);
+      ctx.lineTo(dx - r * 0.09, dy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 // Custom Chibi 3D-style Hero Sprite for Lin Salmon (Blue Helmet + Goggles + Golden Winged Crest + Sword & Shield!)
 function drawLinSalmonHeroSprite(
   ctx: CanvasRenderingContext2D,
@@ -22,13 +145,21 @@ function drawLinSalmonHeroSprite(
   size: number,
   facingRight: boolean,
   walkPhase: number,
-  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean }
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; skinId?: SkinId }
 ) {
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+  const colMain = skin ? skin.primary : '#3b82f6';
+  const colDeep = skin ? skin.secondary : '#1d4ed8';
+  const colDark = skin ? skin.secondary : '#1e3a8a';
+  const colAccent = skin ? skin.accent : '#facc15';
+
   const r = size * 0.56;
   const bob = Math.sin(walkPhase) * r * 0.08;
   const legSwing = Math.sin(walkPhase) * r * 0.14;
   const armSwing = Math.sin(walkPhase) * 0.12;
   const hurt = Boolean(opts?.hurtFlash);
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
 
   ctx.save();
   ctx.translate(x, y + bob);
@@ -129,10 +260,10 @@ function drawLinSalmonHeroSprite(
   ctx.restore();
   ctx.restore();
 
-  // === 3. Royal Blue Hero Tunic + Brown Leather Diagonal Strap & Gold Buckle Belt ===
+  // === 3. Hero Tunic + Brown Leather Diagonal Strap & Gold Buckle Belt ===
   const tunicGrad = ctx.createLinearGradient(-r * 0.4, r * 0.08, r * 0.4, r * 0.65);
-  tunicGrad.addColorStop(0, '#3b82f6');
-  tunicGrad.addColorStop(1, '#1d4ed8');
+  tunicGrad.addColorStop(0, colMain);
+  tunicGrad.addColorStop(1, colDeep);
   ctx.fillStyle = hurt ? '#ffffff' : tunicGrad;
   ctx.beginPath();
   ctx.moveTo(-r * 0.34, r * 0.08);
@@ -162,7 +293,7 @@ function drawLinSalmonHeroSprite(
     ctx.fillStyle = '#78350f';
     ctx.fillRect(-r * 0.38, r * 0.36, r * 0.76, r * 0.11);
     // Round golden belt buckle
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = colAccent;
     ctx.beginPath();
     ctx.arc(0, r * 0.415, r * 0.085, 0, Math.PI * 2);
     ctx.fill();
@@ -233,11 +364,11 @@ function drawLinSalmonHeroSprite(
     ctx.stroke();
   }
 
-  // === 5. Iconic Royal Blue Hero Helmet + Golden Ear Guards + Aviator Goggles + Winged Crest ===
+  // === 5. Iconic Hero Helmet + Golden Ear Guards + Aviator Goggles + Winged Crest ===
   const helmGrad = ctx.createRadialGradient(-r * 0.18, -r * 0.82, r * 0.1, 0, -r * 0.52, r * 0.72);
-  helmGrad.addColorStop(0, '#60a5fa');
-  helmGrad.addColorStop(0.55, '#2563eb');
-  helmGrad.addColorStop(1, '#1e3a8a');
+  helmGrad.addColorStop(0, skin ? colAccent : '#60a5fa');
+  helmGrad.addColorStop(0.45, colMain);
+  helmGrad.addColorStop(1, colDark);
   ctx.fillStyle = hurt ? '#ffffff' : helmGrad;
   ctx.beginPath();
   // Dome + cheek guards wrapping the sides of the head
@@ -257,7 +388,7 @@ function drawLinSalmonHeroSprite(
   if (!hurt) {
     // Golden ear guards on both sides
     for (const side of [-1, 1]) {
-      ctx.fillStyle = '#eab308';
+      ctx.fillStyle = colAccent;
       ctx.beginPath();
       ctx.ellipse(side * r * 0.58, -r * 0.22, r * 0.09, r * 0.15, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -267,7 +398,7 @@ function drawLinSalmonHeroSprite(
     }
 
     // Golden winged forehead crest + tiny red gem
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = colAccent;
     ctx.beginPath();
     ctx.moveTo(0, -r * 0.85);
     ctx.lineTo(-r * 0.2, -r * 0.96);
@@ -290,17 +421,14 @@ function drawLinSalmonHeroSprite(
     ctx.stroke();
 
     for (const gx of [-r * 0.23, r * 0.23]) {
-      // Leather goggle rim
       ctx.fillStyle = '#78350f';
       ctx.beginPath();
       ctx.ellipse(gx, -r * 0.62, r * 0.21, r * 0.15, gx < 0 ? -0.14 : 0.14, 0, Math.PI * 2);
       ctx.fill();
-      // Metallic silver inner ring
       ctx.fillStyle = '#cbd5e1';
       ctx.beginPath();
       ctx.ellipse(gx, -r * 0.62, r * 0.165, r * 0.115, gx < 0 ? -0.14 : 0.14, 0, Math.PI * 2);
       ctx.fill();
-      // Translucent emerald-teal glass lens
       const lensGrad = ctx.createRadialGradient(gx - r * 0.04, -r * 0.66, r * 0.02, gx, -r * 0.62, r * 0.14);
       lensGrad.addColorStop(0, '#a7f3d0');
       lensGrad.addColorStop(0.6, '#34d399');
@@ -309,7 +437,6 @@ function drawLinSalmonHeroSprite(
       ctx.beginPath();
       ctx.ellipse(gx, -r * 0.62, r * 0.135, r * 0.09, gx < 0 ? -0.14 : 0.14, 0, Math.PI * 2);
       ctx.fill();
-      // Lens shine
       ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
       ctx.beginPath();
       ctx.ellipse(gx - r * 0.04, -r * 0.65, r * 0.045, r * 0.024, -0.3, 0, Math.PI * 2);
@@ -317,14 +444,13 @@ function drawLinSalmonHeroSprite(
     }
   }
 
-  // === 6. Iconic Royal Blue & Gold Winged Kite Shield on Left Arm (Front-Right) ===
+  // === 6. Iconic Winged Kite Shield on Left Arm (Front-Right) ===
   ctx.save();
   ctx.translate(r * 0.48, r * 0.26 - armSwing * r * 0.4);
   ctx.rotate(-0.12 - armSwing * 0.6);
-  // Shield body
   const shGrad = ctx.createLinearGradient(-r * 0.24, -r * 0.34, r * 0.26, r * 0.38);
-  shGrad.addColorStop(0, '#3b82f6');
-  shGrad.addColorStop(1, '#1e3a8a');
+  shGrad.addColorStop(0, colMain);
+  shGrad.addColorStop(1, colDark);
   ctx.fillStyle = hurt ? '#ffffff' : shGrad;
   ctx.beginPath();
   ctx.moveTo(0, -r * 0.38);
@@ -334,14 +460,12 @@ function drawLinSalmonHeroSprite(
   ctx.quadraticCurveTo(-r * 0.32, -r * 0.28, 0, -r * 0.38);
   ctx.closePath();
   ctx.fill();
-  // Golden shield rim
-  ctx.strokeStyle = '#facc15';
+  ctx.strokeStyle = colAccent;
   ctx.lineWidth = Math.max(2, r * 0.085);
   ctx.stroke();
 
   if (!hurt) {
-    // Golden winged emblem on shield
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = colAccent;
     ctx.beginPath();
     ctx.moveTo(0, -r * 0.16);
     ctx.lineTo(-r * 0.19, -r * 0.06);
@@ -351,7 +475,6 @@ function drawLinSalmonHeroSprite(
     ctx.lineTo(r * 0.19, -r * 0.06);
     ctx.closePath();
     ctx.fill();
-    // Red center jewel
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
     ctx.arc(0, r * 0.02, r * 0.06, 0, Math.PI * 2);
@@ -360,6 +483,7 @@ function drawLinSalmonHeroSprite(
   ctx.restore();
 
   ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
 
   // Partner badge
   if (opts?.isPartner) {
@@ -382,13 +506,22 @@ function drawLinEnyuHeroSprite(
   size: number,
   facingRight: boolean,
   walkPhase: number,
-  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean }
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
 ) {
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+  const colArmor = skin ? skin.primary : '#22c55e';
+  const colArmorDeep = skin ? skin.secondary : '#15803d';
+  const colCapeTop = skin ? skin.accent : '#fb923c';
+  const colCapeMid = skin ? skin.primary : '#ea580c';
+  const colCapeBot = skin ? skin.secondary : '#c2410c';
+
   const r = size * 0.56;
   const bob = Math.sin(walkPhase) * r * 0.08;
   const legSwing = Math.sin(walkPhase) * r * 0.14;
   const armSwing = Math.sin(walkPhase) * 0.12;
   const hurt = Boolean(opts?.hurtFlash);
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
 
   ctx.save();
   ctx.translate(x, y + bob);
@@ -413,12 +546,12 @@ function drawLinEnyuHeroSprite(
     ctx.scale(-1, 1);
   }
 
-  // === 1. Flowing Vibrant Orange Cape (Behind body) ===
+  // === 1. Flowing Cape (Behind body) ===
   const capeWave = Math.sin(walkPhase * 1.1) * r * 0.08;
   const capeGrad = ctx.createLinearGradient(-r * 0.4, r * 0.05, r * 0.72, r * 0.78);
-  capeGrad.addColorStop(0, '#fb923c');
-  capeGrad.addColorStop(0.55, '#ea580c');
-  capeGrad.addColorStop(1, '#c2410c');
+  capeGrad.addColorStop(0, colCapeTop);
+  capeGrad.addColorStop(0.55, colCapeMid);
+  capeGrad.addColorStop(1, colCapeBot);
   ctx.fillStyle = hurt ? '#ffffff' : capeGrad;
   ctx.beginPath();
   ctx.moveTo(-r * 0.32, r * 0.06);
@@ -433,13 +566,13 @@ function drawLinEnyuHeroSprite(
   ctx.lineWidth = Math.max(1.1, r * 0.04);
   ctx.stroke();
 
-  // === 2. Legs & Forest-Green Boots with White Cuffs & Gold Trim ===
+  // === 2. Legs & Boots with White Cuffs & Gold Trim ===
   const drawBoot = (bx: number, by: number) => {
     ctx.fillStyle = hurt ? '#ffffff' : '#3f3f46';
     ctx.fillRect(bx - r * 0.16, by - r * 0.28, r * 0.32, r * 0.24);
     ctx.fillStyle = hurt ? '#ffffff' : '#e2e8f0';
     ctx.fillRect(bx - r * 0.18, by - r * 0.06, r * 0.36, r * 0.11);
-    ctx.fillStyle = hurt ? '#ffffff' : '#15803d';
+    ctx.fillStyle = hurt ? '#ffffff' : colArmorDeep;
     ctx.beginPath();
     ctx.roundRect(bx - r * 0.19, by + r * 0.04, r * 0.39, r * 0.24, r * 0.08);
     ctx.fill();
@@ -454,13 +587,11 @@ function drawLinEnyuHeroSprite(
   ctx.save();
   ctx.translate(-r * 0.44, r * 0.24);
   ctx.rotate(0.28 + armSwing);
-  // Chainmail sleeve
   ctx.fillStyle = hurt ? '#ffffff' : '#64748b';
   ctx.beginPath();
   ctx.roundRect(-r * 0.13, -r * 0.08, r * 0.24, r * 0.24, r * 0.07);
   ctx.fill();
-  // Green armored gauntlet
-  ctx.fillStyle = hurt ? '#ffffff' : '#16a34a';
+  ctx.fillStyle = hurt ? '#ffffff' : colArmor;
   ctx.beginPath();
   ctx.roundRect(-r * 0.15, r * 0.12, r * 0.26, r * 0.22, r * 0.07);
   ctx.fill();
@@ -472,14 +603,12 @@ function drawLinEnyuHeroSprite(
   ctx.save();
   ctx.translate(-r * 0.08, r * 0.22);
   ctx.rotate(-0.62);
-  // Wooden handle + gold pommel
   ctx.fillStyle = '#78350f';
   ctx.fillRect(-r * 0.05, -r * 0.62, r * 0.1, r * 0.94);
   ctx.fillStyle = '#eab308';
   ctx.beginPath();
   ctx.arc(0, r * 0.34, r * 0.075, 0, Math.PI * 2);
   ctx.fill();
-  // Top spear finial
   ctx.fillStyle = '#cbd5e1';
   ctx.beginPath();
   ctx.moveTo(0, -r * 0.8);
@@ -487,7 +616,6 @@ function drawLinEnyuHeroSprite(
   ctx.lineTo(-r * 0.075, -r * 0.58);
   ctx.closePath();
   ctx.fill();
-  // Twin curved axe blades with golden filigree trim
   for (const side of [-1, 1]) {
     const bGrad = ctx.createLinearGradient(0, -r * 0.6, side * r * 0.4, -r * 0.35);
     bGrad.addColorStop(0, '#475569');
@@ -505,16 +633,15 @@ function drawLinEnyuHeroSprite(
     ctx.lineWidth = Math.max(1.1, r * 0.04);
     ctx.stroke();
   }
-  // Golden center collar
   ctx.fillStyle = '#eab308';
   ctx.fillRect(-r * 0.075, -r * 0.56, r * 0.15, r * 0.26);
   ctx.restore();
   ctx.restore();
 
-  // === 4. Forest-Green Hero Tunic + Gold Hem + White Winged Crest + Shoulder Pauldrons ===
+  // === 4. Hero Tunic + Gold Hem + White Winged Crest + Shoulder Pauldrons ===
   const tunicGrad = ctx.createLinearGradient(-r * 0.38, r * 0.08, r * 0.38, r * 0.64);
-  tunicGrad.addColorStop(0, '#22c55e');
-  tunicGrad.addColorStop(1, '#15803d');
+  tunicGrad.addColorStop(0, colArmor);
+  tunicGrad.addColorStop(1, colArmorDeep);
   ctx.fillStyle = hurt ? '#ffffff' : tunicGrad;
   ctx.beginPath();
   ctx.moveTo(-r * 0.35, r * 0.08);
@@ -737,6 +864,7 @@ function drawLinEnyuHeroSprite(
   }
 
   ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
 
   if (opts?.isPartner) {
     ctx.save();
@@ -758,13 +886,21 @@ function drawLinDadMageSprite(
   size: number,
   facingRight: boolean,
   walkPhase: number,
-  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean }
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; skinId?: SkinId }
 ) {
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
+  const colHoodTop = skin ? skin.primary : '#9333ea';
+  const colHoodMid = skin ? skin.primary : '#7e22ce';
+  const colHoodDeep = skin ? skin.secondary : '#4c1d95';
+  const colTrim = skin ? skin.accent : '#eab308';
+
   const r = size * 0.56;
   const bob = Math.sin(walkPhase) * r * 0.07;
   const legSwing = Math.sin(walkPhase) * r * 0.12;
   const armSwing = Math.sin(walkPhase) * 0.1;
   const hurt = Boolean(opts?.hurtFlash);
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
 
   ctx.save();
   ctx.translate(x, y + bob);
@@ -789,11 +925,11 @@ function drawLinDadMageSprite(
     ctx.scale(-1, 1);
   }
 
-  // === 1. Flowing Royal-Purple Mage Cloak (Behind body) ===
+  // === 1. Flowing Mage Cloak (Behind body) ===
   const capeWave = Math.sin(walkPhase * 1.0) * r * 0.06;
   const cloakGrad = ctx.createLinearGradient(-r * 0.55, r * 0.05, r * 0.55, r * 0.8);
-  cloakGrad.addColorStop(0, '#7e22ce');
-  cloakGrad.addColorStop(1, '#4c1d95');
+  cloakGrad.addColorStop(0, colHoodMid);
+  cloakGrad.addColorStop(1, colHoodDeep);
   ctx.fillStyle = hurt ? '#ffffff' : cloakGrad;
   ctx.beginPath();
   ctx.moveTo(-r * 0.36, r * 0.06);
@@ -802,24 +938,24 @@ function drawLinDadMageSprite(
   ctx.quadraticCurveTo(0, r * 0.62, -r * 0.68 - capeWave, r * 0.72);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#eab308';
+  ctx.strokeStyle = colTrim;
   ctx.lineWidth = Math.max(1.2, r * 0.045);
   ctx.stroke();
 
-  // === 2. Purple Mage Boots with Gold Trim ===
+  // === 2. Mage Boots with Gold Trim ===
   const drawBoot = (bx: number, by: number) => {
-    ctx.fillStyle = hurt ? '#ffffff' : '#6b21a8';
+    ctx.fillStyle = hurt ? '#ffffff' : colHoodDeep;
     ctx.beginPath();
     ctx.roundRect(bx - r * 0.17, by, r * 0.34, r * 0.24, r * 0.08);
     ctx.fill();
-    ctx.strokeStyle = '#eab308';
+    ctx.strokeStyle = colTrim;
     ctx.lineWidth = Math.max(1, r * 0.038);
     ctx.stroke();
   };
   drawBoot(-r * 0.2, r * 0.7 + legSwing * 0.4);
   drawBoot(r * 0.2, r * 0.7 - legSwing * 0.4);
 
-  // === 3. White Robe with Crimson Hem, Gold Border & Central Royal-Purple Tabard ===
+  // === 3. White Robe with Crimson Hem, Gold Border & Central Tabard ===
   const robeGrad = ctx.createLinearGradient(-r * 0.42, r * 0.06, r * 0.42, r * 0.76);
   robeGrad.addColorStop(0, '#ffffff');
   robeGrad.addColorStop(1, '#e2e8f0');
@@ -831,13 +967,12 @@ function drawLinDadMageSprite(
   ctx.quadraticCurveTo(0, r * 0.82, -r * 0.48, r * 0.74);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#b91c1c';
+  ctx.strokeStyle = skin ? colHoodMid : '#b91c1c';
   ctx.lineWidth = Math.max(1.6, r * 0.055);
   ctx.stroke();
 
   if (!hurt) {
-    // Central Royal-Purple & Gold Tabard/Stole
-    ctx.fillStyle = '#6b21a8';
+    ctx.fillStyle = colHoodMid;
     ctx.beginPath();
     ctx.moveTo(-r * 0.14, r * 0.1);
     ctx.lineTo(r * 0.14, r * 0.1);
@@ -846,12 +981,11 @@ function drawLinDadMageSprite(
     ctx.lineTo(-r * 0.19, r * 0.64);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#eab308';
+    ctx.strokeStyle = colTrim;
     ctx.lineWidth = Math.max(1.2, r * 0.042);
     ctx.stroke();
 
-    // Small golden chest emblem + red gem
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = colTrim;
     ctx.beginPath();
     ctx.moveTo(0, r * 0.16);
     ctx.lineTo(-r * 0.11, r * 0.2);
@@ -864,28 +998,25 @@ function drawLinDadMageSprite(
     ctx.arc(0, r * 0.21, r * 0.032, 0, Math.PI * 2);
     ctx.fill();
 
-    // Purple shoulder mantle with golden clasps
-    ctx.fillStyle = '#7e22ce';
+    ctx.fillStyle = colHoodMid;
     ctx.beginPath();
     ctx.ellipse(0, r * 0.11, r * 0.4, r * 0.11, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#eab308';
+    ctx.strokeStyle = colTrim;
     ctx.lineWidth = Math.max(1.1, r * 0.04);
     ctx.stroke();
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = colTrim;
     ctx.beginPath();
     ctx.arc(-r * 0.11, r * 0.11, r * 0.04, 0, Math.PI * 2);
     ctx.arc(r * 0.11, r * 0.11, r * 0.04, 0, Math.PI * 2);
     ctx.fill();
 
-    // Brown leather waist belt + brass buckle + magic parchment scrolls on hip!
     ctx.fillStyle = '#78350f';
     ctx.fillRect(-r * 0.4, r * 0.34, r * 0.8, r * 0.1);
-    ctx.strokeStyle = '#eab308';
+    ctx.strokeStyle = colTrim;
     ctx.lineWidth = Math.max(1.3, r * 0.045);
     ctx.strokeRect(-r * 0.075, r * 0.345, r * 0.15, r * 0.09);
 
-    // Rolled parchment scrolls on right hip
     ctx.fillStyle = '#fef3c7';
     ctx.strokeStyle = '#92400e';
     ctx.lineWidth = Math.max(0.9, r * 0.03);
@@ -903,37 +1034,31 @@ function drawLinDadMageSprite(
   ctx.save();
   ctx.translate(-r * 0.48, r * 0.24);
   ctx.rotate(0.14 + armSwing);
-  // White wide mage sleeve with red cuff
   ctx.fillStyle = hurt ? '#ffffff' : '#f8fafc';
   ctx.beginPath();
   ctx.roundRect(-r * 0.18, -r * 0.08, r * 0.28, r * 0.3, r * 0.08);
   ctx.fill();
-  ctx.strokeStyle = '#b91c1c';
+  ctx.strokeStyle = skin ? colHoodMid : '#b91c1c';
   ctx.lineWidth = Math.max(1.5, r * 0.055);
   ctx.stroke();
-  // Hand
   ctx.fillStyle = '#f8d7be';
   ctx.beginPath();
   ctx.arc(-r * 0.14, r * 0.14, r * 0.09, 0, Math.PI * 2);
   ctx.fill();
 
-  // Ruby Magic Staff!
   ctx.save();
   ctx.translate(-r * 0.16, r * 0.14);
   ctx.rotate(-0.18);
-  // Wooden staff shaft
   ctx.fillStyle = '#78350f';
   ctx.fillRect(-r * 0.04, -r * 0.72, r * 0.08, r * 1.38);
-  // Gold bottom tip
-  ctx.fillStyle = '#eab308';
+  ctx.fillStyle = colTrim;
   ctx.beginPath();
   ctx.moveTo(0, r * 0.76);
   ctx.lineTo(r * 0.06, r * 0.64);
   ctx.lineTo(-r * 0.06, r * 0.64);
   ctx.closePath();
   ctx.fill();
-  // Golden wings at staff crown
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = colTrim;
   ctx.strokeStyle = '#a16207';
   ctx.lineWidth = Math.max(1, r * 0.032);
   for (const side of [-1, 1]) {
@@ -945,7 +1070,6 @@ function drawLinDadMageSprite(
     ctx.fill();
     ctx.stroke();
   }
-  // Glowing Faceted Ruby Orb!
   const orbGlow = ctx.createRadialGradient(0, -r * 0.86, r * 0.04, 0, -r * 0.86, r * 0.34);
   orbGlow.addColorStop(0, 'rgba(251, 113, 133, 0.75)');
   orbGlow.addColorStop(1, 'rgba(244, 63, 94, 0)');
@@ -976,7 +1100,7 @@ function drawLinDadMageSprite(
   ctx.beginPath();
   ctx.roundRect(-r * 0.1, -r * 0.1, r * 0.28, r * 0.24, r * 0.08);
   ctx.fill();
-  ctx.strokeStyle = '#b91c1c';
+  ctx.strokeStyle = skin ? colHoodMid : '#b91c1c';
   ctx.lineWidth = Math.max(1.5, r * 0.055);
   ctx.stroke();
   ctx.fillStyle = '#f8d7be';
@@ -991,11 +1115,11 @@ function drawLinDadMageSprite(
   }
   ctx.restore();
 
-  // === 5. Iconic Royal-Purple Mage Hood (Back Outer Shell) ===
+  // === 5. Iconic Mage Hood (Back Outer Shell) ===
   const hoodGrad = ctx.createRadialGradient(-r * 0.15, -r * 0.72, r * 0.1, 0, -r * 0.36, r * 0.78);
-  hoodGrad.addColorStop(0, '#9333ea');
-  hoodGrad.addColorStop(0.6, '#6b21a8');
-  hoodGrad.addColorStop(1, '#3b0764');
+  hoodGrad.addColorStop(0, colHoodTop);
+  hoodGrad.addColorStop(0.6, colHoodMid);
+  hoodGrad.addColorStop(1, colHoodDeep);
   ctx.fillStyle = hurt ? '#ffffff' : hoodGrad;
   ctx.beginPath();
   ctx.moveTo(0, -r * 1.06);
@@ -1005,7 +1129,7 @@ function drawLinDadMageSprite(
   ctx.quadraticCurveTo(-r * 0.68, -r * 0.94, 0, -r * 1.06);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#eab308';
+  ctx.strokeStyle = colTrim;
   ctx.lineWidth = Math.max(1.4, r * 0.048);
   ctx.stroke();
 
@@ -1019,7 +1143,6 @@ function drawLinDadMageSprite(
   ctx.fill();
 
   if (!hurt) {
-    // Neat dark bangs peeking inside the hood
     ctx.fillStyle = '#1f1916';
     ctx.beginPath();
     ctx.moveTo(-r * 0.42, -r * 0.42);
@@ -1033,14 +1156,12 @@ function drawLinDadMageSprite(
     ctx.closePath();
     ctx.fill();
 
-    // Warm rosy cheeks
     ctx.fillStyle = 'rgba(251, 113, 133, 0.28)';
     ctx.beginPath();
     ctx.ellipse(-r * 0.26, -r * 0.09, r * 0.095, r * 0.055, 0, 0, Math.PI * 2);
     ctx.ellipse(r * 0.26, -r * 0.09, r * 0.095, r * 0.055, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Friendly chibi eyes
     for (const ex of [-r * 0.19, r * 0.19]) {
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
@@ -1056,7 +1177,6 @@ function drawLinDadMageSprite(
       ctx.fill();
     }
 
-    // Iconic Round Dark-Brown Eyeglasses!
     ctx.strokeStyle = '#3b2416';
     ctx.lineWidth = Math.max(1.5, r * 0.055);
     ctx.beginPath();
@@ -1065,21 +1185,19 @@ function drawLinDadMageSprite(
     ctx.beginPath();
     ctx.arc(r * 0.19, -r * 0.2, r * 0.165, 0, Math.PI * 2);
     ctx.stroke();
-    // Glasses bridge
     ctx.beginPath();
     ctx.moveTo(-r * 0.025, -r * 0.21);
     ctx.lineTo(r * 0.025, -r * 0.21);
     ctx.stroke();
 
-    // Calm gentle smile
     ctx.strokeStyle = '#9a5a3a';
     ctx.lineWidth = Math.max(1.2, r * 0.04);
     ctx.beginPath();
     ctx.arc(0, -r * 0.08, r * 0.095, 0.22 * Math.PI, 0.78 * Math.PI);
     ctx.stroke();
 
-    // === 7. Purple Hood Forehead Flap + Iconic White Winged Emblem & Red Jewel! ===
-    ctx.fillStyle = '#7e22ce';
+    // === 7. Hood Forehead Flap + Iconic White Winged Emblem & Red Jewel! ===
+    ctx.fillStyle = colHoodMid;
     ctx.beginPath();
     ctx.moveTo(0, -r * 1.04);
     ctx.quadraticCurveTo(r * 0.54, -r * 0.92, r * 0.5, -r * 0.48);
@@ -1087,11 +1205,10 @@ function drawLinDadMageSprite(
     ctx.quadraticCurveTo(-r * 0.54, -r * 0.92, 0, -r * 1.04);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#facc15';
+    ctx.strokeStyle = colTrim;
     ctx.lineWidth = Math.max(1.5, r * 0.05);
     ctx.stroke();
 
-    // White winged crest on hood forehead
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
     ctx.moveTo(0, -r * 0.88);
@@ -1102,7 +1219,6 @@ function drawLinDadMageSprite(
     ctx.lineTo(r * 0.26, -r * 0.94);
     ctx.closePath();
     ctx.fill();
-    // Red forehead jewel
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
     ctx.arc(0, -r * 0.79, r * 0.06, 0, Math.PI * 2);
@@ -1110,6 +1226,7 @@ function drawLinDadMageSprite(
   }
 
   ctx.restore();
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
 
   if (opts?.isPartner) {
     ctx.save();
@@ -1131,7 +1248,7 @@ export function drawCharacterSprite(
   size: number,
   facingRight: boolean,
   walkPhase: number,
-  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean }
+  opts?: { isPartner?: boolean; hurtFlash?: boolean; invincible?: boolean; crying?: boolean; skinId?: SkinId }
 ) {
   if (charId === 'lin_salmon') {
     drawLinSalmonHeroSprite(ctx, x, y, size, facingRight, walkPhase, opts);
@@ -1147,8 +1264,11 @@ export function drawCharacterSprite(
   }
 
   const def = CHARACTERS[charId];
+  const skin = opts?.skinId && opts.skinId !== 'classic' ? SKINS[opts.skinId] : null;
   const s = size / 16; // 16x16 pixel grid
   const bob = Math.sin(walkPhase) * s * 1.1;
+
+  drawSkinBackdropAura(ctx, x, y + bob, size, opts?.skinId);
 
   ctx.save();
   ctx.translate(x, y + bob);
@@ -1180,17 +1300,17 @@ export function drawCharacterSprite(
 
   // Legs (animated)
   const legShift = Math.sin(walkPhase) * s * 1.5;
-  px(ctx, ox + 4 * s, oy + 12 * s + legShift * 0.5, 3.5 * s, 3.5 * s, '#2e3a4e');
-  px(ctx, ox + 8.5 * s, oy + 12 * s - legShift * 0.5, 3.5 * s, 3.5 * s, '#253042');
+  px(ctx, ox + 4 * s, oy + 12 * s + legShift * 0.5, 3.5 * s, 3.5 * s, skin ? skin.secondary : '#2e3a4e');
+  px(ctx, ox + 8.5 * s, oy + 12 * s - legShift * 0.5, 3.5 * s, 3.5 * s, skin ? skin.secondary : '#253042');
 
-  // Torso (Minecraft blocky shirt)
+  // Torso (Minecraft blocky shirt — recolored by equipped skin!)
   px(
     ctx,
     ox + 3 * s - torsoExtra / 2,
     oy + 7 * s,
     10 * s + torsoExtra,
     5.5 * s,
-    opts?.hurtFlash ? '#ffffff' : def.primaryColor
+    opts?.hurtFlash ? '#ffffff' : skin ? skin.primary : def.primaryColor
   );
 
   // Shirt detail per character
@@ -1266,6 +1386,9 @@ export function drawCharacterSprite(
   }
 
   ctx.restore();
+
+  // Cosmetic skin accessory (floating crown/sakura/halo/crystal - purely visual!)
+  drawSkinCosmeticAccessory(ctx, x, y + bob, size, opts?.skinId);
 
   // Partner badge
   if (opts?.isPartner) {

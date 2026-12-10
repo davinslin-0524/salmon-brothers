@@ -3,7 +3,14 @@ import { fetchProfile, getStoredToken, loadMidRun, setStoredToken } from './api'
 import { AuthScreen } from './components/AuthScreen';
 import { GameView } from './components/GameView';
 import { LobbyScreen } from './components/LobbyScreen';
-import { CharacterId, MapLayoutChoice, PlayerProfile, SerializableMidRunState } from './game/types';
+import {
+  CharacterId,
+  DifficultyTier,
+  MapLayoutChoice,
+  PlayerProfile,
+  SerializableMidRunState,
+  SkinId,
+} from './game/types';
 
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -12,8 +19,11 @@ export const App: React.FC = () => {
   const [inGame, setInGame] = useState(false);
   const [runConfig, setRunConfig] = useState<{
     stageId: number;
+    difficultyTier: DifficultyTier;
     characterId: CharacterId;
     partnerId: CharacterId;
+    skinId: SkinId;
+    partnerSkinId: SkinId;
     mapLayout?: MapLayoutChoice;
     restoredState?: SerializableMidRunState | null;
   } | null>(null);
@@ -34,21 +44,37 @@ export const App: React.FC = () => {
     stageId: number,
     characterId: CharacterId,
     partnerId: CharacterId,
-    mapLayout: MapLayoutChoice
+    mapLayout: MapLayoutChoice,
+    difficultyTier: DifficultyTier
   ) => {
-    setRunConfig({ stageId, characterId, partnerId, mapLayout, restoredState: null });
+    const skinId: SkinId = profile?.equipped_skins?.[characterId] ?? 'classic';
+    const partnerSkinId: SkinId = profile?.equipped_skins?.[partnerId] ?? 'classic';
+    setRunConfig({
+      stageId,
+      difficultyTier,
+      characterId,
+      partnerId,
+      skinId,
+      partnerSkinId,
+      mapLayout,
+      restoredState: null,
+    });
     setInGame(true);
   };
 
   const handleResumeMidRun = async () => {
     try {
       const saved = await loadMidRun();
+      const s = saved.state;
       setRunConfig({
-        stageId: saved.state.stageId,
-        characterId: saved.state.characterId,
-        partnerId: saved.state.partnerId,
-        mapLayout: saved.state.mapLayout ?? 'random',
-        restoredState: saved.state,
+        stageId: s.stageId,
+        difficultyTier: s.difficultyTier ?? 1,
+        characterId: s.characterId,
+        partnerId: s.partnerId,
+        skinId: s.skinId ?? profile?.equipped_skins?.[s.characterId] ?? 'classic',
+        partnerSkinId: s.partnerSkinId ?? profile?.equipped_skins?.[s.partnerId] ?? 'classic',
+        mapLayout: s.mapLayout ?? 'random',
+        restoredState: s,
       });
       setInGame(true);
     } catch (e) {
@@ -104,8 +130,11 @@ export const App: React.FC = () => {
       <GameView
         profile={profile}
         stageId={runConfig.stageId}
+        difficultyTier={runConfig.difficultyTier}
         characterId={runConfig.characterId}
         partnerId={runConfig.partnerId}
+        skinId={runConfig.skinId}
+        partnerSkinId={runConfig.partnerSkinId}
         mapLayout={runConfig.mapLayout}
         restoredState={runConfig.restoredState}
         onExitToLobby={handleExitToLobby}

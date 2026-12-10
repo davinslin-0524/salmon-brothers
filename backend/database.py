@@ -43,6 +43,16 @@ UPGRADE_CONFIG = {
     "xp_gain": {"max_level": 8, "base_cost": 120},
 }
 
+SKIN_CONFIG = {
+    "classic": {"cost": 0},
+    "sakura": {"cost": 200},
+    "crimson": {"cost": 350},
+    "frost": {"cost": 350},
+    "cyber": {"cost": 500},
+    "void": {"cost": 650},
+    "golden": {"cost": 800},
+}
+
 
 def _get_gcs_blob():
     global _gcs_client
@@ -115,6 +125,9 @@ def init_db() -> None:
                 unlocked_stages TEXT NOT NULL DEFAULT '[1]',
                 upgrades TEXT NOT NULL,
                 discovered_weapons TEXT NOT NULL DEFAULT '[]',
+                stage_clears TEXT NOT NULL DEFAULT '{}',
+                unlocked_skins TEXT NOT NULL DEFAULT '["classic"]',
+                equipped_skins TEXT NOT NULL DEFAULT '{}',
                 total_kills INTEGER NOT NULL DEFAULT 0,
                 total_runs INTEGER NOT NULL DEFAULT 0,
                 dino_kills INTEGER NOT NULL DEFAULT 0,
@@ -133,6 +146,7 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
                 stage_id INTEGER NOT NULL,
+                difficulty_tier INTEGER NOT NULL DEFAULT 1,
                 character_id TEXT NOT NULL,
                 partner_id TEXT NOT NULL,
                 survived_seconds INTEGER NOT NULL,
@@ -145,6 +159,22 @@ def init_db() -> None:
             );
             """
         )
+
+        # Safe incremental migrations for existing GCS-restored databases
+        cur.execute("PRAGMA table_info(player_saves)")
+        ps_cols = {row["name"] for row in cur.fetchall()}
+        if "stage_clears" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN stage_clears TEXT NOT NULL DEFAULT '{}'")
+        if "unlocked_skins" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN unlocked_skins TEXT NOT NULL DEFAULT '[\"classic\"]'")
+        if "equipped_skins" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN equipped_skins TEXT NOT NULL DEFAULT '{}'")
+
+        cur.execute("PRAGMA table_info(run_records)")
+        rr_cols = {row["name"] for row in cur.fetchall()}
+        if "difficulty_tier" not in rr_cols:
+            cur.execute("ALTER TABLE run_records ADD COLUMN difficulty_tier INTEGER NOT NULL DEFAULT 1")
+
         conn.commit()
         conn.close()
         _sync_db_to_gcs()
@@ -252,7 +282,7 @@ def get_player_profile(user_id: int) -> Dict[str, Any]:
             mid = cur.fetchone()
             cur.execute(
                 """
-                SELECT stage_id, character_id, partner_id, survived_seconds, kills,
+                SELECT stage_id, difficulty_tier, character_id, partner_id, survived_seconds, kills,
                        gold_earned, cleared, killed_dino, created_at
                 FROM run_records
                 WHERE user_id = ?
@@ -264,10 +294,24 @@ def get_player_profile(user_id: int) -> Dict[str, Any]:
             records = [dict(r) for r in cur.fetchall()]
 
             upgrades = {**DEFAULT_UPGRADES, **json.loads(save["upgrades"])}
+            unlocked_stages = json.loads(save["unlocked_stages"])
+            stage_clears = json.loads(save["stage_clears"] or "{}")
+            # Backfill stage_clears for veteran players who cleared stages before difficulty tiers existed
+            for st_id in (1, 2):
+                if (st_id + 1) in unlocked_stages and stage_clears.get(str(st_id), 0) < 1:
+                    stage_clears[str(st_id)] = 1
+            unlocked_skins = json.loads(save["unlocked_skins"] or '["classic"]')
+            if "classic" not in unlocked_skins:
+                unlocked_skins.insert(0, "classic")
+            equipped_skins = json.loads(save["equipped_skins"] or "{}")
+
             return {
                 "username": u["username"],
                 "gold": save["gold"],
-                "unlocked_stages": json.loads(save["unlocked_stages"]),
+                "unlocked_stages": unlocked_stages,
+                "stage_clears": stage_clears,
+                "unlocked_skins": unlocked_skins,
+                "equipped_skins": equipped_skins,
                 "upgrades": upgrades,
                 "discovered_weapons": json.loads(save["discovered_weapons"]),
                 "total_kills": save["total_kills"],
@@ -313,6 +357,61 @@ def buy_upgrade(user_id: int, upgrade_key: str) -> Dict[str, Any]:
         return get_player_profile(user_id)
 
 
+def unlock_skin(user_id: int, skin_id: str) -> Dict[str, Any]:
+    if skin_id not in SKIN_CONFIG:
+        raise ValueError("未知的造型項目")
+    cost = SKIN_CONFIG[skin_id]["cost"]
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT gold, unlocked_skins FROM player_saves WHERE user_id = ?", (user_id,))
+            row = cur.fetchone()
+            unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
+            if skin_id in unlocked:
+                raise ValueError("已擁有此造型")
+            if row["gold"] < cost:
+                raise ValueError("金錢不足")
+            unlocked.append(skin_id)
+            new_gold = row["gold"] - cost
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET gold = ?, unlocked_skins = ?, updated_at = ? WHERE user_id = ?",
+                (new_gold, json.dumps(unlocked), now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
+def equip_skin(user_id: int, character_id: str, skin_id: str) -> Dict[str, Any]:
+    if skin_id not in SKIN_CONFIG:
+        raise ValueError("未知的造型項目")
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT unlocked_skins, equipped_skins FROM player_saves WHERE user_id = ?", (user_id,))
+            row = cur.fetchone()
+            unlocked = json.loads(row["unlocked_skins"] or '["classic"]')
+            if skin_id != "classic" and skin_id not in unlocked:
+                raise ValueError("尚未解鎖此造型")
+            equipped = json.loads(row["equipped_skins"] or "{}")
+            equipped[character_id] = skin_id
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET equipped_skins = ?, updated_at = ? WHERE user_id = ?",
+                (json.dumps(equipped), now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
 def finish_run(
     user_id: int,
     stage_id: int,
@@ -324,15 +423,18 @@ def finish_run(
     cleared: bool,
     killed_dino: bool,
     discovered_weapons: List[str],
+    difficulty_tier: int = 1,
 ) -> Dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
+    tier = max(1, min(5, int(difficulty_tier)))
     with _db_lock:
         conn = get_conn()
         cur = conn.cursor()
         try:
             cur.execute(
                 """
-                SELECT gold, unlocked_stages, discovered_weapons, total_kills, total_runs, dino_kills
+                SELECT gold, unlocked_stages, stage_clears, unlocked_skins,
+                       discovered_weapons, total_kills, total_runs, dino_kills
                 FROM player_saves WHERE user_id = ?
                 """,
                 (user_id,),
@@ -340,21 +442,40 @@ def finish_run(
             row = cur.fetchone()
             new_gold = row["gold"] + max(0, gold_earned)
             unlocked = set(json.loads(row["unlocked_stages"]))
-            if cleared and stage_id < 3:
-                unlocked.add(stage_id + 1)
+            stage_clears = json.loads(row["stage_clears"] or "{}")
+            unlocked_skins = json.loads(row["unlocked_skins"] or '["classic"]')
+            if "classic" not in unlocked_skins:
+                unlocked_skins.insert(0, "classic")
+
+            if cleared:
+                if stage_id < 3:
+                    unlocked.add(stage_id + 1)
+                prev_best = int(stage_clears.get(str(stage_id), 0))
+                if tier > prev_best:
+                    stage_clears[str(stage_id)] = tier
+                # Free milestone cosmetic skin: clearing Hard (tier >= 2) unlocks Void skin!
+                if tier >= 2 and "void" not in unlocked_skins:
+                    unlocked_skins.append("void")
+
+            # Free milestone cosmetic skin: slaying a Dinosaur unlocks Golden Legend skin!
+            if killed_dino and "golden" not in unlocked_skins:
+                unlocked_skins.append("golden")
+
             weapons_set = set(json.loads(row["discovered_weapons"]))
             weapons_set.update(discovered_weapons)
 
             cur.execute(
                 """
                 UPDATE player_saves
-                SET gold = ?, unlocked_stages = ?, discovered_weapons = ?,
-                    total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
+                SET gold = ?, unlocked_stages = ?, stage_clears = ?, unlocked_skins = ?,
+                    discovered_weapons = ?, total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
                 WHERE user_id = ?
                 """,
                 (
                     new_gold,
                     json.dumps(sorted(list(unlocked))),
+                    json.dumps(stage_clears),
+                    json.dumps(unlocked_skins),
                     json.dumps(sorted(list(weapons_set))),
                     row["total_kills"] + max(0, kills),
                     row["total_runs"] + 1,
@@ -366,12 +487,13 @@ def finish_run(
             cur.execute(
                 """
                 INSERT INTO run_records
-                (user_id, stage_id, character_id, partner_id, survived_seconds, kills, gold_earned, cleared, killed_dino, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, stage_id, difficulty_tier, character_id, partner_id, survived_seconds, kills, gold_earned, cleared, killed_dino, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
                     stage_id,
+                    tier,
                     character_id,
                     partner_id,
                     max(0, survived_seconds),

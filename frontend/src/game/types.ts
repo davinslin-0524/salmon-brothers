@@ -68,8 +68,39 @@ export interface PlayerUpgrades {
   xp_gain: number;
 }
 
+export type SkinId = 'classic' | 'sakura' | 'crimson' | 'frost' | 'cyber' | 'void' | 'golden';
+
+export interface SkinDef {
+  id: SkinId;
+  name: string;
+  icon: string;
+  cost: number;
+  unlockHint: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  auraColor: string;
+  description: string;
+}
+
+export type DifficultyTier = 1 | 2 | 3 | 4 | 5;
+
+export interface DifficultyDef {
+  tier: DifficultyTier;
+  name: string;
+  shortName: string;
+  icon: string;
+  color: string;
+  hpMult: number;
+  speedMult: number;
+  spawnMult: number;
+  goldMult: number;
+  description: string;
+}
+
 export interface RunRecord {
   stage_id: number;
+  difficulty_tier?: number;
   character_id: CharacterId;
   partner_id: CharacterId;
   survived_seconds: number;
@@ -84,6 +115,9 @@ export interface PlayerProfile {
   username: string;
   gold: number;
   unlocked_stages: number[];
+  stage_clears?: Record<string, number>;
+  unlocked_skins?: SkinId[];
+  equipped_skins?: Record<string, SkinId>;
   upgrades: PlayerUpgrades;
   discovered_weapons: WeaponId[];
   total_kills: number;
@@ -304,6 +338,7 @@ export interface HudSnapshot {
   activeElementSets: ActiveElementSet[];
   activePacts: DevilPactId[];
   devilAltarChoices: DevilPactId[] | null;
+  difficultyTier: DifficultyTier;
 }
 
 export type MapLayoutId = 'cross' | 'corridor' | 'x_shape' | 'grid' | 'ring';
@@ -314,8 +349,11 @@ export interface SerializableMidRunState {
   worldSeed?: number;
   mapLayout?: MapLayoutId;
   stageId: number;
+  difficultyTier?: DifficultyTier;
   characterId: CharacterId;
   partnerId: CharacterId;
+  skinId?: SkinId;
+  partnerSkinId?: SkinId;
   playerX: number;
   playerY: number;
   partnerX: number;

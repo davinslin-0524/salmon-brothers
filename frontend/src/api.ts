@@ -1,4 +1,13 @@
-import { CharacterId, PlayerProfile, PlayerUpgrades, SerializableMidRunState, UpgradeKey, WeaponId } from './game/types';
+import { SKINS } from './game/data';
+import {
+  CharacterId,
+  PlayerProfile,
+  PlayerUpgrades,
+  SerializableMidRunState,
+  SkinId,
+  UpgradeKey,
+  WeaponId,
+} from './game/types';
 
 const TOKEN_KEY = 'salmon_brothers_token';
 const LOCAL_DB_KEY = 'salmon_brothers_local_db_v1';
@@ -151,6 +160,9 @@ export async function registerUser(
         username,
         gold: 0,
         unlocked_stages: [1],
+        stage_clears: {},
+        unlocked_skins: ['classic'],
+        equipped_skins: {},
         upgrades: { ...DEFAULT_UPGRADES },
         discovered_weapons: [],
         total_kills: 0,
@@ -169,6 +181,19 @@ export async function registerUser(
   return data;
 }
 
+function normalizeLocalProfile(p: PlayerProfile): PlayerProfile {
+  if (!p.stage_clears) p.stage_clears = {};
+  for (const st of [1, 2]) {
+    if (p.unlocked_stages.includes(st + 1) && (p.stage_clears[String(st)] || 0) < 1) {
+      p.stage_clears[String(st)] = 1;
+    }
+  }
+  if (!p.unlocked_skins || !Array.isArray(p.unlocked_skins)) p.unlocked_skins = ['classic'];
+  if (!p.unlocked_skins.includes('classic')) p.unlocked_skins.unshift('classic');
+  if (!p.equipped_skins) p.equipped_skins = {};
+  return p;
+}
+
 export async function loginUser(
   username: string,
   password: string
@@ -182,6 +207,7 @@ export async function loginUser(
       if (!entry || entry.password !== password) {
         throw new Error('暱稱或密碼錯誤');
       }
+      normalizeLocalProfile(entry.profile);
       return { token: `local:${username}`, profile: entry.profile };
     }
   );
@@ -192,7 +218,7 @@ export async function loginUser(
 export async function fetchProfile(): Promise<PlayerProfile> {
   return requestWithFallback<PlayerProfile>('/api/profile', {}, () => {
     const db = loadLocalDb();
-    return getLocalCurrentUser(db).profile;
+    return normalizeLocalProfile(getLocalCurrentUser(db).profile);
   });
 }
 
@@ -203,6 +229,7 @@ export async function buyUpgrade(upgradeKey: UpgradeKey): Promise<PlayerProfile>
     () => {
       const db = loadLocalDb();
       const entry = getLocalCurrentUser(db);
+      normalizeLocalProfile(entry.profile);
       const cfg = UPGRADE_CONFIG[upgradeKey];
       const lv = entry.profile.upgrades[upgradeKey] || 0;
       if (lv >= cfg.max_level) throw new Error('已達最高等級');
@@ -216,8 +243,47 @@ export async function buyUpgrade(upgradeKey: UpgradeKey): Promise<PlayerProfile>
   );
 }
 
+export async function unlockSkin(skinId: SkinId): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/skins/unlock',
+    { method: 'POST', body: JSON.stringify({ skin_id: skinId }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      const def = SKINS[skinId];
+      if (!def) throw new Error('未知的造型項目');
+      if (p.unlocked_skins!.includes(skinId)) throw new Error('已擁有此造型');
+      if (p.gold < def.cost) throw new Error('金錢不足');
+      p.gold -= def.cost;
+      p.unlocked_skins = [...p.unlocked_skins!, skinId];
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
+export async function equipSkin(characterId: CharacterId, skinId: SkinId): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/skins/equip',
+    { method: 'POST', body: JSON.stringify({ character_id: characterId, skin_id: skinId }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      if (skinId !== 'classic' && !p.unlocked_skins!.includes(skinId)) {
+        throw new Error('尚未解鎖此造型');
+      }
+      p.equipped_skins = { ...p.equipped_skins!, [characterId]: skinId };
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
 export async function finishRun(payload: {
   stage_id: number;
+  difficulty_tier?: number;
   character_id: CharacterId;
   partner_id: CharacterId;
   survived_seconds: number;
@@ -227,16 +293,27 @@ export async function finishRun(payload: {
   killed_dino: boolean;
   discovered_weapons: WeaponId[];
 }): Promise<PlayerProfile> {
+  const tier = Math.max(1, Math.min(5, Math.round(payload.difficulty_tier || 1)));
   return requestWithFallback<PlayerProfile>(
     '/api/runs/finish',
-    { method: 'POST', body: JSON.stringify(payload) },
+    { method: 'POST', body: JSON.stringify({ ...payload, difficulty_tier: tier }) },
     () => {
       const db = loadLocalDb();
       const entry = getLocalCurrentUser(db);
-      const p = entry.profile;
+      const p = normalizeLocalProfile(entry.profile);
       p.gold += Math.max(0, payload.gold_earned);
       const unlocked = new Set(p.unlocked_stages);
-      if (payload.cleared && payload.stage_id < 3) unlocked.add(payload.stage_id + 1);
+      if (payload.cleared) {
+        if (payload.stage_id < 3) unlocked.add(payload.stage_id + 1);
+        const prevBest = p.stage_clears![String(payload.stage_id)] || 0;
+        if (tier > prevBest) p.stage_clears![String(payload.stage_id)] = tier;
+        if (tier >= 2 && !p.unlocked_skins!.includes('void')) {
+          p.unlocked_skins = [...p.unlocked_skins!, 'void'];
+        }
+      }
+      if (payload.killed_dino && !p.unlocked_skins!.includes('golden')) {
+        p.unlocked_skins = [...p.unlocked_skins!, 'golden'];
+      }
       p.unlocked_stages = Array.from(unlocked).sort((a, b) => a - b);
       const wSet = new Set<WeaponId>(p.discovered_weapons);
       payload.discovered_weapons.forEach((w) => wSet.add(w));
@@ -250,6 +327,7 @@ export async function finishRun(payload: {
       p.recent_records = [
         {
           stage_id: payload.stage_id,
+          difficulty_tier: tier,
           character_id: payload.character_id,
           partner_id: payload.partner_id,
           survived_seconds: payload.survived_seconds,

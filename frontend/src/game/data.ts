@@ -4,9 +4,13 @@ import {
   CharacterId,
   DevilPactDef,
   DevilPactId,
+  DifficultyDef,
+  DifficultyTier,
   ElementSetDef,
   ItemDef,
   ItemId,
+  SkinDef,
+  SkinId,
   StageDef,
   UpgradeKey,
   WeaponDef,
@@ -16,12 +20,186 @@ import {
   WeaponPattern,
 } from './types';
 
-export const STAGE_DURATION_SECONDS = 15 * 60; // 15 minutes = 900 seconds
+export const STAGE_DURATION_SECONDS = 10 * 60; // 10 minutes = 600 seconds!
+export const MINI_BOSS_INTERVAL_SECONDS = 120; // Mini-Bosses arrive every 2 minutes: 02:00, 04:00, 06:00, 08:00!
 export const MAX_WEAPON_SLOTS = 6;
 export const MAX_BASE_WEAPON_LEVEL = 5;
 export const MAX_SUPER_WEAPON_LEVEL = 10;
 export const MAX_WEAPON_LEVEL = 10;
 export const MAX_ITEM_SLOTS = 3;
+
+// Challenging Roguelike XP Curve: brisk early levels, steep strategic mid/late climb!
+export function calcNextLevelXp(level: number): number {
+  if (level <= 1) return 32;
+  return Math.round(30 + level * 22 + Math.pow(level, 2.18) * 3.2);
+}
+
+// 5 Escalating Difficulty Tiers (unlock each next tier by clearing the previous tier on that stage!)
+export const DIFFICULTIES: DifficultyDef[] = [
+  {
+    tier: 1,
+    name: '普通難度',
+    shortName: '普通',
+    icon: '⭐',
+    color: '#4ade80',
+    hpMult: 1.0,
+    speedMult: 1.0,
+    spawnMult: 1.0,
+    goldMult: 1.0,
+    description: '標準冒險節奏，熟悉武器融合與地形走位。',
+  },
+  {
+    tier: 2,
+    name: '困難難度',
+    shortName: '困難',
+    icon: '🔥',
+    color: '#facc15',
+    hpMult: 1.45,
+    speedMult: 1.12,
+    spawnMult: 1.15,
+    goldMult: 1.35,
+    description: '怪物血量 ×1.45、移速 +12%、數量 +15%｜金幣 ×1.35（破關解鎖虛空造型！）',
+  },
+  {
+    tier: 3,
+    name: '噩夢難度',
+    shortName: '噩夢',
+    icon: '💀',
+    color: '#fb923c',
+    hpMult: 2.0,
+    speedMult: 1.22,
+    spawnMult: 1.28,
+    goldMult: 1.75,
+    description: '怪物血量 ×2.0、移速 +22%、數量 +28%｜金幣 ×1.75',
+  },
+  {
+    tier: 4,
+    name: '地獄難度',
+    shortName: '地獄',
+    icon: '😈',
+    color: '#f43f5e',
+    hpMult: 2.8,
+    speedMult: 1.32,
+    spawnMult: 1.4,
+    goldMult: 2.25,
+    description: '怪物血量 ×2.8、移速 +32%、數量 +40%｜金幣 ×2.25',
+  },
+  {
+    tier: 5,
+    name: '深淵極限',
+    shortName: '深淵',
+    icon: '👑',
+    color: '#c084fc',
+    hpMult: 3.8,
+    speedMult: 1.42,
+    spawnMult: 1.5,
+    goldMult: 3.0,
+    description: '怪物血量 ×3.8、移速 +42%、數量 +50%｜金幣 ×3.0（終極王者試煉！）',
+  },
+];
+
+export function getDifficultyDef(tier?: number): DifficultyDef {
+  const clamped = Math.max(1, Math.min(5, Math.round(tier || 1))) as DifficultyTier;
+  return DIFFICULTIES[clamped - 1] ?? DIFFICULTIES[0];
+}
+
+// 7 Collectible Cosmetic Character Skins (Purely visual — ZERO stat bonuses!)
+export const SKINS: Record<SkinId, SkinDef> = {
+  classic: {
+    id: 'classic',
+    name: '經典原版',
+    icon: '🎨',
+    cost: 0,
+    unlockHint: '預設解鎖',
+    primary: '#3b82f6',
+    secondary: '#1d4ed8',
+    accent: '#facc15',
+    auraColor: 'transparent',
+    description: '角色最經典的原版冒險服裝。',
+  },
+  sakura: {
+    id: 'sakura',
+    name: '櫻花祭典',
+    icon: '🌸',
+    cost: 200,
+    unlockHint: '200 G 解鎖',
+    primary: '#f472b6',
+    secondary: '#db2777',
+    accent: '#fce7f3',
+    auraColor: 'rgba(244, 114, 182, 0.35)',
+    description: '粉櫻祭典華服，頭頂飄落浪漫櫻花飾！',
+  },
+  crimson: {
+    id: 'crimson',
+    name: '烈焰騎士',
+    icon: '🔥',
+    cost: 350,
+    unlockHint: '350 G 解鎖',
+    primary: '#dc2626',
+    secondary: '#991b1b',
+    accent: '#facc15',
+    auraColor: 'rgba(249, 115, 22, 0.35)',
+    description: '熾熱紅金戰甲配色，周身環繞烈焰微光！',
+  },
+  frost: {
+    id: 'frost',
+    name: '永冬冰晶',
+    icon: '❄️',
+    cost: 350,
+    unlockHint: '350 G 解鎖',
+    primary: '#38bdf8',
+    secondary: '#0284c7',
+    accent: '#e0f2fe',
+    auraColor: 'rgba(56, 189, 248, 0.36)',
+    description: '純白冰雪結晶禮裝，散發寒霜晶芒！',
+  },
+  cyber: {
+    id: 'cyber',
+    name: '霓虹賽博',
+    icon: '⚡',
+    cost: 500,
+    unlockHint: '500 G 解鎖',
+    primary: '#06b6d4',
+    secondary: '#7c3aed',
+    accent: '#22d3ee',
+    auraColor: 'rgba(34, 211, 238, 0.36)',
+    description: '未來電光霓虹塗裝＋賽博光環特效！',
+  },
+  void: {
+    id: 'void',
+    name: '終界虛空',
+    icon: '🌌',
+    cost: 650,
+    unlockHint: '通關「困難」難度免費解鎖，或 650 G 購買',
+    primary: '#7e22ce',
+    secondary: '#1e1b4b',
+    accent: '#e879f9',
+    auraColor: 'rgba(192, 132, 252, 0.4)',
+    description: '黑曜終界星塵戰衣，專屬於高難度征服者！',
+  },
+  golden: {
+    id: 'golden',
+    name: '黃金傳說',
+    icon: '👑',
+    cost: 800,
+    unlockHint: '擊殺大 Boss 恐龍免費解鎖，或 800 G 購買',
+    primary: '#eab308',
+    secondary: '#a16207',
+    accent: '#fef08a',
+    auraColor: 'rgba(250, 204, 21, 0.42)',
+    description: '閃耀純金皇家禮裝＋頭頂王者皇冠！',
+  },
+};
+
+export const SKIN_LIST: SkinDef[] = [
+  SKINS.classic,
+  SKINS.sakura,
+  SKINS.crimson,
+  SKINS.frost,
+  SKINS.cyber,
+  SKINS.void,
+  SKINS.golden,
+];
 
 export const CHARACTERS: Record<CharacterId, CharacterDef> = {
   lin_dad: {
@@ -1041,7 +1219,7 @@ export const STAGES: StageDef[] = [
     tileAccent: '#69b53d',
     difficultyMult: 1.0,
     goldMult: 1.0,
-    description: '橡木森林、圓石巨岩與淺水池交錯的麥塊草原！善用障礙物擋下骷髏箭矢，撐過 15 分鐘！',
+    description: '橡木森林、圓石巨岩與淺水池交錯的麥塊草原！善用障礙物擋下骷髏箭矢，撐過 10 分鐘！',
   },
   {
     id: 2,

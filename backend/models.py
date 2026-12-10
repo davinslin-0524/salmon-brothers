@@ -13,6 +13,7 @@ class UpgradeBuyRequest(BaseModel):
 
 class RunFinishRequest(BaseModel):
     stage_id: int = Field(..., ge=1, le=3)
+    difficulty_tier: int = Field(default=1, ge=1, le=5)
     character_id: str
     partner_id: str
     survived_seconds: int = Field(..., ge=0)
@@ -21,6 +22,15 @@ class RunFinishRequest(BaseModel):
     cleared: bool = False
     killed_dino: bool = False
     discovered_weapons: List[str] = Field(default_factory=list)
+
+
+class SkinUnlockRequest(BaseModel):
+    skin_id: str
+
+
+class SkinEquipRequest(BaseModel):
+    character_id: str
+    skin_id: str
 
 
 class MidRunSaveRequest(BaseModel):

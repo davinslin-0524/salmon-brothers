@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
+import { equipSkin, unlockSkin } from '../api';
 import { soundEngine } from '../game/audio';
-import { CHARACTER_LIST, CHARACTERS, getPairSynergy, MAP_LAYOUTS, STAGES } from '../game/data';
-import { CharacterId, MapLayoutChoice, PlayerProfile } from '../game/types';
+import {
+  CHARACTER_LIST,
+  CHARACTERS,
+  DIFFICULTIES,
+  getDifficultyDef,
+  getPairSynergy,
+  MAP_LAYOUTS,
+  SKIN_LIST,
+  SKINS,
+  STAGES,
+} from '../game/data';
+import { CharacterId, DifficultyTier, MapLayoutChoice, PlayerProfile, SkinId } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 import { UpgradeShop } from './UpgradeShop';
 import { WeaponCodex } from './WeaponCodex';
@@ -9,12 +20,18 @@ import { WeaponCodex } from './WeaponCodex';
 interface Props {
   profile: PlayerProfile;
   onProfileUpdate: (p: PlayerProfile) => void;
-  onStartGame: (stageId: number, charId: CharacterId, partnerId: CharacterId, mapLayout: MapLayoutChoice) => void;
+  onStartGame: (
+    stageId: number,
+    charId: CharacterId,
+    partnerId: CharacterId,
+    mapLayout: MapLayoutChoice,
+    difficultyTier: DifficultyTier
+  ) => void;
   onResumeMidRun: () => void;
   onLogout: () => void;
 }
 
-type Tab = 'play' | 'shop' | 'codex' | 'records';
+type Tab = 'play' | 'skins' | 'shop' | 'codex' | 'records';
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -33,9 +50,37 @@ export const LobbyScreen: React.FC<Props> = ({
   const [selectedChar, setSelectedChar] = useState<CharacterId>('lin_salmon');
   const [selectedPartner, setSelectedPartner] = useState<CharacterId>('lin_enyu');
   const [selectedStage, setSelectedStage] = useState<number>(1);
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyTier>(1);
   const [selectedLayout, setSelectedLayout] = useState<MapLayoutChoice>('random');
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
+
+  // Wardrobe state
+  const [wardrobeChar, setWardrobeChar] = useState<CharacterId>('lin_salmon');
+  const [wardrobeBusy, setWardrobeBusy] = useState(false);
+  const [wardrobeMsg, setWardrobeMsg] = useState<string | null>(null);
+
+  const stageClears = profile.stage_clears ?? {};
+  const unlockedSkins: SkinId[] = profile.unlocked_skins?.length ? profile.unlocked_skins : ['classic'];
+  const equippedSkins = profile.equipped_skins ?? {};
+
+  const getMaxUnlockedDiff = (stageId: number): DifficultyTier => {
+    const cleared = stageClears[String(stageId)] ?? 0;
+    return Math.min(5, Math.max(1, cleared + 1)) as DifficultyTier;
+  };
+
+  const maxUnlockedDifficulty = getMaxUnlockedDiff(selectedStage);
+  const activeDiffDef = getDifficultyDef(
+    Math.min(selectedDifficulty, maxUnlockedDifficulty) as DifficultyTier
+  );
+
+  const handleSelectStage = (stageId: number) => {
+    setSelectedStage(stageId);
+    const maxTier = getMaxUnlockedDiff(stageId);
+    if (selectedDifficulty > maxTier) {
+      setSelectedDifficulty(maxTier);
+    }
+  };
 
   const handleSelectChar = (id: CharacterId) => {
     setSelectedChar(id);
@@ -44,6 +89,38 @@ export const LobbyScreen: React.FC<Props> = ({
       setSelectedPartner(other.id);
     }
   };
+
+  const handleUnlockSkin = async (skinId: SkinId) => {
+    if (wardrobeBusy) return;
+    setWardrobeBusy(true);
+    setWardrobeMsg(null);
+    try {
+      const updated = await unlockSkin(skinId);
+      onProfileUpdate(updated);
+      setWardrobeMsg(`🎉 已解鎖外觀造型【${SKINS[skinId].name}】！可立即幫任意角色換裝！`);
+    } catch (e) {
+      setWardrobeMsg(e instanceof Error ? e.message : '解鎖造型失敗');
+    } finally {
+      setWardrobeBusy(false);
+    }
+  };
+
+  const handleEquipSkin = async (charId: CharacterId, skinId: SkinId) => {
+    if (wardrobeBusy) return;
+    setWardrobeBusy(true);
+    setWardrobeMsg(null);
+    try {
+      const updated = await equipSkin(charId, skinId);
+      onProfileUpdate(updated);
+      setWardrobeMsg(`✨ ${CHARACTERS[charId].name} 已換上【${SKINS[skinId].name}】（純外觀造型）！`);
+    } catch (e) {
+      setWardrobeMsg(e instanceof Error ? e.message : '更換造型失敗');
+    } finally {
+      setWardrobeBusy(false);
+    }
+  };
+
+  const wardrobeEquippedSkin: SkinId = equippedSkins[wardrobeChar] ?? 'classic';
 
   return (
     <div
@@ -90,6 +167,9 @@ export const LobbyScreen: React.FC<Props> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold} G</div>
           <div style={{ color: '#4ade80', fontSize: 13 }}>擊殺：{profile.total_kills}</div>
+          <div style={{ color: '#f472b6', fontSize: 13 }}>
+            🎨 造型：{unlockedSkins.length}/{SKIN_LIST.length}
+          </div>
           {profile.dino_kills > 0 && (
             <div style={{ color: '#f87171', fontSize: 13 }}>🦖 屠龍：{profile.dino_kills}</div>
           )}
@@ -114,12 +194,18 @@ export const LobbyScreen: React.FC<Props> = ({
       </div>
 
       {/* Nav Tabs */}
-      <div style={{ display: 'flex', gap: 8, padding: '14px 20px 0' }}>
+      <div style={{ display: 'flex', gap: 8, padding: '14px 20px 0', flexWrap: 'wrap' }}>
         <button
           className={`mc-btn ${tab === 'play' ? 'mc-btn-green' : ''}`}
           onClick={() => setTab('play')}
         >
           ⚔️ 出發冒險
+        </button>
+        <button
+          className={`mc-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
+          onClick={() => setTab('skins')}
+        >
+          🎨 造型衣櫥 ({unlockedSkins.length}/{SKIN_LIST.length})
         </button>
         <button
           className={`mc-btn ${tab === 'shop' ? 'mc-btn-gold' : ''}`}
@@ -177,11 +263,12 @@ export const LobbyScreen: React.FC<Props> = ({
             {/* Step 1: Select Main Character */}
             <div>
               <h3 style={{ margin: '0 0 10px', color: '#facc15', fontSize: 16 }}>
-                1. 選擇主控角色（WASD 移動、自動索敵射擊）
+                1. 選擇主控角色（WASD / 觸控搖桿移動、自動索敵射擊）
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
                 {CHARACTER_LIST.map((c) => {
                   const active = selectedChar === c.id;
+                  const charSkin: SkinId = equippedSkins[c.id] ?? 'classic';
                   return (
                     <div
                       key={c.id}
@@ -197,13 +284,15 @@ export const LobbyScreen: React.FC<Props> = ({
                         alignItems: 'center',
                       }}
                     >
-                      <PixelPortrait kind="character" id={c.id} size={62} />
+                      <PixelPortrait kind="character" id={c.id} skinId={charSkin} size={62} />
                       <div style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                           <span style={{ fontWeight: 900, fontSize: 17, color: c.primaryColor }}>
                             {c.name}
                           </span>
-                          <span style={{ fontSize: 11, color: '#cbd5e1' }}>{c.title}</span>
+                          <span style={{ fontSize: 11, color: '#cbd5e1' }}>
+                            {charSkin !== 'classic' ? `${SKINS[charSkin].icon} ${SKINS[charSkin].name}` : c.title}
+                          </span>
                         </div>
                         <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>{c.personality}</div>
                         <div
@@ -286,6 +375,7 @@ export const LobbyScreen: React.FC<Props> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
                 {CHARACTER_LIST.filter((c) => c.id !== selectedChar).map((c) => {
                   const active = selectedPartner === c.id;
+                  const pSkin: SkinId = equippedSkins[c.id] ?? 'classic';
                   return (
                     <div
                       key={c.id}
@@ -301,10 +391,10 @@ export const LobbyScreen: React.FC<Props> = ({
                         alignItems: 'center',
                       }}
                     >
-                      <PixelPortrait kind="character" id={c.id} size={50} />
+                      <PixelPortrait kind="character" id={c.id} skinId={pSkin} size={50} />
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 900, fontSize: 15, color: c.primaryColor }}>
-                          {c.name}（AI 夥伴）
+                          {c.name}（AI 夥伴）{pSkin !== 'classic' ? ` ${SKINS[pSkin].icon}` : ''}
                         </div>
                         <div style={{ fontSize: 12, color: '#bae6fd', marginTop: 4 }}>{c.partnerText}</div>
                       </div>
@@ -344,20 +434,21 @@ export const LobbyScreen: React.FC<Props> = ({
               );
             })()}
 
-            {/* Step 3: Select Stage */}
+            {/* Step 3: Select Stage & Escalating Difficulty Tier */}
             <div>
               <h3 style={{ margin: '0 0 10px', color: '#4ade80', fontSize: 16 }}>
-                3. 選擇麥塊生態關卡（每關 15 分鐘，時間到恐龍清場！）
+                3. 選擇麥塊生態關卡與挑戰難度（每關 10 分鐘・每 2 分鐘出小 Boss・10 分鐘恐龍清場！）
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
                 {STAGES.map((st) => {
                   const unlocked = profile.unlocked_stages.includes(st.id);
                   const active = selectedStage === st.id;
+                  const highestCleared = stageClears[String(st.id)] ?? 0;
                   return (
                     <div
                       key={st.id}
                       className="mc-panel"
-                      onClick={() => unlocked && setSelectedStage(st.id)}
+                      onClick={() => unlocked && handleSelectStage(st.id)}
                       style={{
                         padding: 14,
                         cursor: unlocked ? 'pointer' : 'not-allowed',
@@ -367,16 +458,93 @@ export const LobbyScreen: React.FC<Props> = ({
                         background: active ? '#2c3345' : '#232836',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontWeight: 900, fontSize: 16, color: '#f8fafc' }}>{st.name}</span>
-                        <span style={{ fontSize: 11, color: unlocked ? '#4ade80' : '#f87171' }}>
+                        <span style={{ fontSize: 11, color: unlocked ? '#4ade80' : '#f87171', fontWeight: 800 }}>
                           {unlocked ? `金幣 x${st.goldMult}` : '🔒 通過前一關解鎖'}
                         </span>
                       </div>
                       <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>{st.description}</div>
+                      {unlocked && (
+                        <div style={{ fontSize: 11, marginTop: 8, color: highestCleared > 0 ? '#fde047' : '#94a3b8', fontWeight: 800 }}>
+                          {highestCleared > 0
+                            ? `🏆 最高通關難度：${getDifficultyDef(highestCleared as DifficultyTier).icon} ${
+                                getDifficultyDef(highestCleared as DifficultyTier).name
+                              }`
+                            : '🆕 尚未通關（破關後解鎖更高難度重玩！）'}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
+              </div>
+
+              {/* 5-Tier Difficulty Selector for Selected Stage */}
+              <div
+                className="mc-panel"
+                style={{
+                  marginTop: 12,
+                  padding: '12px 14px',
+                  background: '#1a2030',
+                  borderColor: activeDiffDef.color,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
+                >
+                  <span style={{ fontWeight: 900, fontSize: 14, color: '#fde047' }}>
+                    🔥 第 {selectedStage} 關・選擇挑戰難度（破關即可逐階解鎖，強度與金幣遞增！）
+                  </span>
+                  <span style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+                    已解鎖至：{getDifficultyDef(maxUnlockedDifficulty).icon} {getDifficultyDef(maxUnlockedDifficulty).name}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 8 }}>
+                  {DIFFICULTIES.map((d) => {
+                    const isUnlocked = d.tier <= maxUnlockedDifficulty;
+                    const isCleared = d.tier <= (stageClears[String(selectedStage)] ?? 0);
+                    const isSelected = activeDiffDef.tier === d.tier;
+                    return (
+                      <div
+                        key={d.tier}
+                        className="mc-panel"
+                        onClick={() => isUnlocked && setSelectedDifficulty(d.tier)}
+                        style={{
+                          padding: '9px 11px',
+                          cursor: isUnlocked ? 'pointer' : 'not-allowed',
+                          opacity: isUnlocked ? 1 : 0.45,
+                          borderColor: isSelected ? d.color : '#0c0e14',
+                          borderLeft: `4px solid ${d.color}`,
+                          background: isSelected ? '#2c354c' : '#202636',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                          <span style={{ fontWeight: 900, fontSize: 13.5, color: d.color }}>
+                            {d.icon} {d.name}
+                          </span>
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: isCleared ? '#4ade80' : '#94a3b8' }}>
+                            {isCleared ? '✅已通關' : isUnlocked ? '可挑戰' : '🔒鎖定'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: '#cbd5e1', marginTop: 5, lineHeight: 1.45 }}>
+                          怪血量 <strong>x{d.hpMult}</strong>・怪速 <strong>x{d.speedMult}</strong>
+                          <br />
+                          怪密度 <strong>x{d.spawnMult}</strong>・金幣 <strong style={{ color: '#facc15' }}>x{d.goldMult}</strong>
+                        </div>
+                        <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 3 }}>
+                          {isUnlocked ? d.description : '通關前一難度後解鎖'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -429,11 +597,222 @@ export const LobbyScreen: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
               <button
                 className="mc-btn mc-btn-green"
-                style={{ fontSize: 20, padding: '14px 48px', letterSpacing: 2 }}
-                onClick={() => onStartGame(selectedStage, selectedChar, selectedPartner, selectedLayout)}
+                style={{ fontSize: 19, padding: '14px 40px', letterSpacing: 1.5 }}
+                onClick={() =>
+                  onStartGame(
+                    selectedStage,
+                    selectedChar,
+                    selectedPartner,
+                    selectedLayout,
+                    activeDiffDef.tier
+                  )
+                }
               >
-                ▶ 開始雙人成行！（{CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
+                ▶ 開始雙人成行！（第{selectedStage}關 {activeDiffDef.icon}
+                {activeDiffDef.name}・{CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Cosmetic Character Skin Wardrobe (Zero Stat Bonuses!) */}
+        {tab === 'skins' && (
+          <div style={{ maxWidth: 1080, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div
+              className="mc-panel"
+              style={{
+                padding: '14px 18px',
+                background: 'linear-gradient(90deg, rgba(88, 28, 135, 0.55), rgba(30, 58, 138, 0.55))',
+                borderColor: '#f472b6',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 900, fontSize: 17, color: '#fbcfe8' }}>
+                  🎨 角色造型衣櫥（已蒐集 {unlockedSkins.length} / {SKIN_LIST.length} 套）
+                </div>
+                <div style={{ fontSize: 12.5, color: '#e2e8f0', marginTop: 3 }}>
+                  ✨ <strong>純外觀造型・不附加任何戰鬥能力</strong>！解鎖一次後，全體 9 位角色（主控與 AI 夥伴）都可自由換裝，含專屬配色與頭飾光環！
+                </div>
+              </div>
+              <div style={{ color: '#facc15', fontWeight: 900, fontSize: 16 }}>🪙 目前金幣：{profile.gold} G</div>
+            </div>
+
+            {wardrobeMsg && (
+              <div
+                className="mc-panel"
+                style={{
+                  padding: '10px 14px',
+                  background: '#1e293b',
+                  borderColor: '#38bdf8',
+                  color: '#7dd3fc',
+                  fontWeight: 800,
+                  fontSize: 13,
+                }}
+              >
+                {wardrobeMsg}
+              </div>
+            )}
+
+            {/* Character selector strip */}
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 900, color: '#fde047', marginBottom: 8 }}>
+                步驟 1：選擇要換裝的角色
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {CHARACTER_LIST.map((c) => {
+                  const isSel = wardrobeChar === c.id;
+                  const cSkin: SkinId = equippedSkins[c.id] ?? 'classic';
+                  return (
+                    <div
+                      key={c.id}
+                      className="mc-panel"
+                      onClick={() => setWardrobeChar(c.id)}
+                      style={{
+                        padding: '8px 10px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        borderColor: isSel ? '#facc15' : '#0c0e14',
+                        background: isSel ? '#2e384d' : '#1e2433',
+                      }}
+                    >
+                      <PixelPortrait kind="character" id={c.id} skinId={cSkin} size={36} />
+                      <div>
+                        <div style={{ fontWeight: 900, fontSize: 13, color: c.primaryColor }}>{c.name}</div>
+                        <div style={{ fontSize: 10.5, color: '#cbd5e1' }}>
+                          {SKINS[cSkin].icon} {SKINS[cSkin].name}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Character Live Preview */}
+            <div
+              className="mc-panel"
+              style={{
+                padding: '16px 20px',
+                background: '#182032',
+                borderColor: SKINS[wardrobeEquippedSkin].accent,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 20,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                style={{
+                  background: 'radial-gradient(circle, rgba(255,255,255,0.12) 0%, rgba(15,23,42,0.8) 70%)',
+                  border: `2px solid ${SKINS[wardrobeEquippedSkin].accent}`,
+                  padding: 8,
+                }}
+              >
+                <PixelPortrait kind="character" id={wardrobeChar} skinId={wardrobeEquippedSkin} size={108} />
+              </div>
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <div style={{ fontSize: 18, fontWeight: 900, color: CHARACTERS[wardrobeChar].primaryColor }}>
+                  {CHARACTERS[wardrobeChar].name} — 目前穿搭：{SKINS[wardrobeEquippedSkin].icon}{' '}
+                  <span style={{ color: SKINS[wardrobeEquippedSkin].accent }}>
+                    {SKINS[wardrobeEquippedSkin].name}
+                  </span>
+                </div>
+                <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 6 }}>
+                  {SKINS[wardrobeEquippedSkin].description}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 6 }}>
+                  ※ 外觀造型僅改變角色服飾色彩、靈氣與專屬頭飾，完全不影響血量、攻擊、防禦或移速。
+                </div>
+              </div>
+            </div>
+
+            {/* 7 Skins Collection Grid */}
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 900, color: '#38bdf8', marginBottom: 8 }}>
+                步驟 2：蒐集並幫「{CHARACTERS[wardrobeChar].name}」套用造型
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+                {SKIN_LIST.map((skin) => {
+                  const owned = unlockedSkins.includes(skin.id);
+                  const equipped = wardrobeEquippedSkin === skin.id;
+                  const canAfford = profile.gold >= skin.cost;
+                  return (
+                    <div
+                      key={skin.id}
+                      className="mc-panel"
+                      style={{
+                        padding: 14,
+                        borderColor: equipped ? '#4ade80' : owned ? skin.accent : '#334155',
+                        borderTop: `5px solid ${skin.accent}`,
+                        background: equipped ? '#1f332c' : '#212737',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                        <div
+                          style={{
+                            background: 'rgba(15, 23, 42, 0.7)',
+                            border: `1px solid ${skin.accent}`,
+                            padding: 4,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <PixelPortrait kind="character" id={wardrobeChar} skinId={skin.id} size={64} />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 900, fontSize: 15, color: skin.accent }}>
+                            {skin.icon} {skin.name}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 3, lineHeight: 1.4 }}>
+                            {skin.description}
+                          </div>
+                          {skin.unlockHint && !owned && (
+                            <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 4, fontWeight: 800 }}>
+                              🏆 {skin.unlockHint}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        {equipped ? (
+                          <button className="mc-btn mc-btn-green" disabled style={{ width: '100%', fontSize: 13 }}>
+                            ✅ 裝備中
+                          </button>
+                        ) : owned ? (
+                          <button
+                            className="mc-btn mc-btn-cyan"
+                            disabled={wardrobeBusy}
+                            style={{ width: '100%', fontSize: 13 }}
+                            onClick={() => handleEquipSkin(wardrobeChar, skin.id)}
+                          >
+                            👕 裝備給 {CHARACTERS[wardrobeChar].name}
+                          </button>
+                        ) : (
+                          <button
+                            className={`mc-btn ${canAfford ? 'mc-btn-gold' : ''}`}
+                            disabled={wardrobeBusy || !canAfford}
+                            style={{ width: '100%', fontSize: 13, opacity: canAfford ? 1 : 0.6 }}
+                            onClick={() => handleUnlockSkin(skin.id)}
+                          >
+                            {canAfford ? `🪙 ${skin.cost} G 解鎖造型` : `🔒 需要 ${skin.cost} G`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -459,44 +838,58 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {profile.recent_records.map((r, idx) => (
-                  <div
-                    key={idx}
-                    className="mc-panel"
-                    style={{
-                      padding: '10px 14px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          background: r.cleared ? '#166534' : '#7f1d1d',
-                          color: r.cleared ? '#86efac' : '#fca5a5',
-                          fontSize: 12,
-                          fontWeight: 800,
-                        }}
-                      >
-                        {r.cleared ? '通關' : '陣亡'}
-                      </span>
-                      <strong>第 {r.stage_id} 關</strong>
-                      <span style={{ color: '#cbd5e1', fontSize: 13 }}>
-                        {CHARACTERS[r.character_id]?.name} ＋ {CHARACTERS[r.partner_id]?.name}
-                      </span>
-                      {r.killed_dino ? <span style={{ color: '#facc15', fontSize: 12 }}>🦖 屠龍成功!</span> : null}
+                {profile.recent_records.map((r, idx) => {
+                  const rDiff = getDifficultyDef((r.difficulty_tier ?? 1) as DifficultyTier);
+                  return (
+                    <div
+                      key={idx}
+                      className="mc-panel"
+                      style={{
+                        padding: '10px 14px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            padding: '2px 8px',
+                            background: r.cleared ? '#166534' : '#7f1d1d',
+                            color: r.cleared ? '#86efac' : '#fca5a5',
+                            fontSize: 12,
+                            fontWeight: 800,
+                          }}
+                        >
+                          {r.cleared ? '通關' : '陣亡'}
+                        </span>
+                        <strong>第 {r.stage_id} 關</strong>
+                        <span
+                          style={{
+                            padding: '1px 6px',
+                            border: `1px solid ${rDiff.color}`,
+                            color: rDiff.color,
+                            fontSize: 11.5,
+                            fontWeight: 900,
+                          }}
+                        >
+                          {rDiff.icon} {rDiff.name}
+                        </span>
+                        <span style={{ color: '#cbd5e1', fontSize: 13 }}>
+                          {CHARACTERS[r.character_id]?.name} ＋ {CHARACTERS[r.partner_id]?.name}
+                        </span>
+                        {r.killed_dino ? <span style={{ color: '#facc15', fontSize: 12 }}>🦖 屠龍成功!</span> : null}
+                      </div>
+                      <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                        <span>⏱ {formatTime(r.survived_seconds)}</span>
+                        <span>💀 {r.kills} 殺</span>
+                        <span style={{ color: '#facc15' }}>🪙 +{r.gold_earned}G</span>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
-                      <span>⏱ {formatTime(r.survived_seconds)}</span>
-                      <span>💀 {r.kills} 殺</span>
-                      <span style={{ color: '#facc15' }}>🪙 +{r.gold_earned}G</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

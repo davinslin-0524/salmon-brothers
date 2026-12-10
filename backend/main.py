@@ -8,7 +8,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import database
-from models import AuthRequest, MidRunSaveRequest, RunFinishRequest, UpgradeBuyRequest
+from models import (
+    AuthRequest,
+    MidRunSaveRequest,
+    RunFinishRequest,
+    SkinEquipRequest,
+    SkinUnlockRequest,
+    UpgradeBuyRequest,
+)
 
 app = FastAPI(title="鮭魚兄弟雙人成行 API", version="1.0.0")
 
@@ -76,11 +83,28 @@ def buy_upgrade(req: UpgradeBuyRequest, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/api/skins/unlock")
+def unlock_skin(req: SkinUnlockRequest, user=Depends(get_current_user)):
+    try:
+        return database.unlock_skin(user["user_id"], req.skin_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/skins/equip")
+def equip_skin(req: SkinEquipRequest, user=Depends(get_current_user)):
+    try:
+        return database.equip_skin(user["user_id"], req.character_id, req.skin_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/runs/finish")
 def finish_run(req: RunFinishRequest, user=Depends(get_current_user)):
     return database.finish_run(
         user_id=user["user_id"],
         stage_id=req.stage_id,
+        difficulty_tier=req.difficulty_tier,
         character_id=req.character_id,
         partner_id=req.partner_id,
         survived_seconds=req.survived_seconds,
