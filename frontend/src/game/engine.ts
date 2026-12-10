@@ -3439,14 +3439,16 @@ export class GameEngine {
   private spawnWaveElite(wave: number): string {
     const minScale = this.getMinuteScale();
     const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
-      { kind: 'creeper', name: '巨型苦力怕王', hpMult: 28, speed: 108 },
-      { kind: 'witch', name: '暗影女巫領主', hpMult: 38, speed: 102 },
-      { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 50, speed: 96 },
-      { kind: 'warden', name: '深淵守望者霸主', hpMult: 65, speed: 118 },
+      { kind: 'creeper', name: '巨型苦力怕王', hpMult: 28, speed: 138 },
+      { kind: 'witch', name: '暗影女巫領主', hpMult: 38, speed: 132 },
+      { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 50, speed: 126 },
+      { kind: 'warden', name: '深淵守望者霸主', hpMult: 65, speed: 148 },
     ];
     const cfg = bossConfigs[Math.min(bossConfigs.length - 1, Math.max(0, wave - 2))];
-    const pt = this.findNearbyPlayablePoint(this.playerX, this.playerY, 340, 460, 42);
-    const sx = pt ? pt.x : this.playerX + 320;
+    const pt =
+      this.findNearbyPlayablePoint(this.playerX, this.playerY, 220, 290, 38) ??
+      this.findNearbyPlayablePoint(this.playerX, this.playerY, 150, 230, 24);
+    const sx = pt ? pt.x : this.playerX + (this.playerFacingRight ? 210 : -210);
     const sy = pt ? pt.y : this.playerY;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
     const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * minScale);
@@ -3457,7 +3459,7 @@ export class GameEngine {
       y: sy,
       vx: 0,
       vy: 0,
-      radius: 38,
+      radius: 40,
       hp: maxHp,
       maxHp,
       speed: cfg.speed * 1.06 * minScale,
@@ -3474,6 +3476,16 @@ export class GameEngine {
       bossSkillTimer: 2.0,
       bossSkillCount: 0,
     });
+    this.shockwaves.push({
+      x: sx,
+      y: sy,
+      radius: 14,
+      maxRadius: 210,
+      color: '#c084fc',
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    this.spawnBurst(sx, sy, '#c084fc', 24);
     return cfg.name;
   }
 
@@ -3640,6 +3652,24 @@ export class GameEngine {
         continue;
       }
 
+      // If player runs far away (or uses a warp portal), Mini-Boss teleports ahead to continue the chase!
+      if (e.isMiniBoss && dist > 780) {
+        const reloc = this.findNearbyPlayablePoint(this.playerX, this.playerY, 260, 360, 36);
+        if (reloc) {
+          e.x = reloc.x;
+          e.y = reloc.y;
+          this.shockwaves.push({
+            x: e.x,
+            y: e.y,
+            radius: 12,
+            maxRadius: 130,
+            color: '#c084fc',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+        }
+      }
+
       let moveMult = 1;
       if (isFrozen) {
         moveMult = e.isDino ? 0.45 : e.isMiniBoss ? 0.35 : 0;
@@ -3661,7 +3691,7 @@ export class GameEngine {
         let ny = e.y + dirY * spd * dt;
 
         // Lightweight neighbor separation so monsters form a dense surging wall instead of stacking on 1 point
-        if (!e.isDino && i > 0) {
+        if (!e.isDino && !e.isMiniBoss && i > 0) {
           const checkStart = Math.max(0, i - 6);
           for (let j = checkStart; j < i; j++) {
             const o = this.enemies[j];
@@ -3678,7 +3708,7 @@ export class GameEngine {
           }
         }
 
-        const canFly = e.isDino || e.kind === 'ghast' || e.kind === 'blaze';
+        const canFly = e.isDino || e.isMiniBoss || e.kind === 'ghast' || e.kind === 'blaze';
         if (canFly) {
           e.x = nx;
           e.y = ny;
@@ -5601,9 +5631,22 @@ export class GameEngine {
 
     // 7. Enemies
     const isFrozen = this.freezeTimer > 0;
+    let activeMiniBoss: Enemy | null = null;
     for (const e of this.enemies) {
-      if (!e.isDino && (Math.abs(e.x - this.playerX) > w * 0.65 || Math.abs(e.y - this.playerY) > h * 0.65)) {
+      if (e.isMiniBoss && !activeMiniBoss) activeMiniBoss = e;
+      if (!e.isDino && !e.isMiniBoss && (Math.abs(e.x - this.playerX) > w * 0.65 || Math.abs(e.y - this.playerY) > h * 0.65)) {
         continue;
+      }
+      if (e.isMiniBoss) {
+        // Glowing purple-gold Boss aura ring beneath every 3-minute Mini-Boss!
+        ctx.save();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.ellipse(e.x, e.y + e.radius * 0.55, e.radius * 1.18, e.radius * 0.45, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
       drawEnemySprite(ctx, e.kind, e.x, e.y, e.radius, e.walkPhase, {
         hurtFlash: e.hurtTimer > 0,
@@ -5611,21 +5654,58 @@ export class GameEngine {
         facingRight: e.facingRight,
         isElite: e.isElite,
       });
-      if (e.hp < e.maxHp || e.isDino || e.isElite) {
-        const bw = e.isDino ? 90 : e.isElite ? 42 : 24;
-        const bh = e.isDino ? 8 : 4;
+      if (e.hp < e.maxHp || e.isDino || e.isMiniBoss || e.isElite) {
+        const bw = e.isDino ? 90 : e.isMiniBoss ? 78 : e.isElite ? 42 : 24;
+        const bh = e.isDino ? 8 : e.isMiniBoss ? 7 : 4;
         const bx = e.x - bw / 2;
-        const by = e.y - e.radius - (e.isDino ? 22 : e.isElite ? 16 : 9);
+        const by = e.y - e.radius - (e.isDino ? 22 : e.isMiniBoss ? 22 : e.isElite ? 16 : 9);
         ctx.fillStyle = '#18181b';
         ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-        ctx.fillStyle = e.isDino ? '#ef4444' : e.isElite ? '#facc15' : '#4ade80';
+        ctx.fillStyle = e.isDino ? '#ef4444' : e.isMiniBoss ? '#c084fc' : e.isElite ? '#facc15' : '#4ade80';
         ctx.fillRect(bx, by, Math.max(0, (e.hp / e.maxHp) * bw), bh);
         if (e.isDino) {
           ctx.font = '900 11px "Noto Sans TC", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = '#fef08a';
           ctx.fillText(`🦖 恐龍 Lv.${e.dinoTier ?? 1}`, e.x, by - 4);
+        } else if (e.isMiniBoss) {
+          ctx.font = '900 11px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#f5d0fe';
+          ctx.fillText(`👑 ${e.bossName ?? '小Boss'}`, e.x, by - 4);
         }
+      }
+    }
+
+    // Glowing directional boss arrow near player when a 3-minute Mini-Boss is outside immediate view
+    if (activeMiniBoss) {
+      const bDist = Math.hypot(activeMiniBoss.x - this.playerX, activeMiniBoss.y - this.playerY);
+      if (bDist > 210) {
+        const ang = Math.atan2(activeMiniBoss.y - this.playerY, activeMiniBoss.x - this.playerX);
+        const ax = this.playerX + Math.cos(ang) * 62;
+        const ay = this.playerY + Math.sin(ang) * 62;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#c084fc';
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-6, -7);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.font = '900 10px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText(`👑小Boss`, ax, ay - 11);
+        ctx.restore();
       }
     }
 
