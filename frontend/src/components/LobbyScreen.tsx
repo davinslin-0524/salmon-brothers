@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { equipSkin, unlockSkin } from '../api';
 import { soundEngine } from '../game/audio';
 import {
+  CALAMITIES,
   CHARACTER_LIST,
   CHARACTERS,
   COLLECTIBLE_SKIN_IDS,
   countCollectedExclusiveSkins,
   DIFFICULTIES,
+  getCalamityGoldMult,
   getCharacterSkinName,
   getCharUnlockedSkins,
   getDifficultyDef,
@@ -17,7 +19,7 @@ import {
   STAGES,
   TOTAL_COLLECTIBLE_SKINS,
 } from '../game/data';
-import { CharacterId, DifficultyTier, MapLayoutChoice, PlayerProfile, SkinId } from '../game/types';
+import { CalamityId, CharacterId, DifficultyTier, MapLayoutChoice, PlayerProfile, SkinId } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 import { UpgradeShop } from './UpgradeShop';
 import { WeaponCodex } from './WeaponCodex';
@@ -30,7 +32,8 @@ interface Props {
     charId: CharacterId,
     partnerId: CharacterId,
     mapLayout: MapLayoutChoice,
-    difficultyTier: DifficultyTier
+    difficultyTier: DifficultyTier,
+    calamities: CalamityId[]
   ) => void;
   onResumeMidRun: () => void;
   onLogout: () => void;
@@ -56,9 +59,14 @@ export const LobbyScreen: React.FC<Props> = ({
   const [selectedPartner, setSelectedPartner] = useState<CharacterId>('lin_enyu');
   const [selectedStage, setSelectedStage] = useState<number>(1);
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyTier>(1);
+  const [selectedCalamities, setSelectedCalamities] = useState<CalamityId[]>([]);
   const [selectedLayout, setSelectedLayout] = useState<MapLayoutChoice>('random');
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
+
+  const toggleCalamity = (id: CalamityId) => {
+    setSelectedCalamities((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
+  };
 
   // Wardrobe state
   const [wardrobeChar, setWardrobeChar] = useState<CharacterId>('lin_salmon');
@@ -557,6 +565,64 @@ export const LobbyScreen: React.FC<Props> = ({
                     );
                   })}
                 </div>
+
+                {/* Stackable Hardcore Calamity Modifiers (Heat System: +30% Gold each!) */}
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed #334155' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 6,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <span style={{ fontWeight: 900, fontSize: 13.5, color: '#f87171' }}>
+                      ☠️ 進階自選「災厄條款」（可自由複選疊加・每多勾 1 條金幣 +30%！）
+                    </span>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, color: selectedCalamities.length > 0 ? '#fde047' : '#94a3b8' }}>
+                      已啟用 {selectedCalamities.length} 條｜災厄金幣倍率 ×{getCalamityGoldMult(selectedCalamities).toFixed(1)}
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 7 }}>
+                    {CALAMITIES.map((cal) => {
+                      const active = selectedCalamities.includes(cal.id);
+                      return (
+                        <div
+                          key={cal.id}
+                          className="mc-panel"
+                          onClick={() => toggleCalamity(cal.id)}
+                          style={{
+                            padding: '8px 10px',
+                            cursor: 'pointer',
+                            borderColor: active ? cal.color : '#0c0e14',
+                            borderLeft: `4px solid ${cal.color}`,
+                            background: active ? '#3a1d28' : '#181e2c',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontWeight: 900, fontSize: 12.5, color: active ? '#fef08a' : cal.color }}>
+                              {cal.icon} {cal.name}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 900,
+                                color: active ? '#4ade80' : '#facc15',
+                              }}
+                            >
+                              {active ? '✔ 啟用' : `+${cal.goldBonusPct}%G`}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 4, lineHeight: 1.4 }}>
+                            {cal.description}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -616,12 +682,15 @@ export const LobbyScreen: React.FC<Props> = ({
                     selectedChar,
                     selectedPartner,
                     selectedLayout,
-                    activeDiffDef.tier
+                    activeDiffDef.tier,
+                    selectedCalamities
                   )
                 }
               >
                 ▶ 開始雙人成行！（第{selectedStage}關 {activeDiffDef.icon}
-                {activeDiffDef.name}・{CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
+                {activeDiffDef.name}
+                {selectedCalamities.length > 0 ? `＋☠️${selectedCalamities.length}災厄` : ''}・
+                {CHARACTERS[selectedChar].name} ＋ {CHARACTERS[selectedPartner].name}）
               </button>
             </div>
           </div>

@@ -1,5 +1,7 @@
 import {
   ActiveElementSet,
+  CalamityDef,
+  CalamityId,
   CharacterDef,
   CharacterId,
   DevilPactDef,
@@ -7,6 +9,7 @@ import {
   DifficultyDef,
   DifficultyTier,
   ElementSetDef,
+  EliteAffix,
   ItemDef,
   ItemId,
   SkinDef,
@@ -102,6 +105,65 @@ export function getDifficultyDef(tier?: number): DifficultyDef {
   const clamped = Math.max(1, Math.min(5, Math.round(tier || 1))) as DifficultyTier;
   return DIFFICULTIES[clamped - 1] ?? DIFFICULTIES[0];
 }
+
+// 5 Stackable Hardcore Calamity Modifiers (Heat System: +30% Gold per selected modifier!)
+export const CALAMITIES: CalamityDef[] = [
+  {
+    id: 'brutal_hits',
+    name: '無情重擊',
+    icon: '💀',
+    color: '#ef4444',
+    goldBonusPct: 30,
+    description: '受傷無敵時間減半，且普通怪物接觸傷害變為 2♥！',
+  },
+  {
+    id: 'twin_bosses',
+    name: '雙倍首領',
+    icon: '👑',
+    color: '#c084fc',
+    goldBonusPct: 30,
+    description: '每 2 分鐘一次降臨 2 隻不同小 Boss 聯手夾擊！',
+  },
+  {
+    id: 'no_healing',
+    name: '禁藥試煉',
+    icon: '🚫',
+    color: '#f97316',
+    goldBonusPct: 30,
+    description: '怪物、寶箱與升級選項完全不再提供回血道具！',
+  },
+  {
+    id: 'hyper_bullets',
+    name: '極速彈幕',
+    icon: '🌪️',
+    color: '#38bdf8',
+    goldBonusPct: 30,
+    description: '敵人子彈飛行速度 +50%、射擊頻率 +40%！',
+  },
+  {
+    id: 'four_slots',
+    name: '裝備封鎖',
+    icon: '⏳',
+    color: '#eab308',
+    goldBonusPct: 30,
+    description: '武器格上限縮減為 4 格，極限考驗融合與流派構築！',
+  },
+];
+
+export function getCalamityGoldMult(calamities?: CalamityId[]): number {
+  const n = calamities?.length ?? 0;
+  return 1 + n * 0.3;
+}
+
+export const ELITE_AFFIX_META: Record<
+  EliteAffix,
+  { icon: string; name: string; color: string }
+> = {
+  armored: { icon: '🛡️', name: '重甲', color: '#94a3b8' },
+  explosive: { icon: '💥', name: '自爆', color: '#f97316' },
+  healer: { icon: '💚', name: '治療', color: '#4ade80' },
+  charger: { icon: '⚡', name: '衝鋒', color: '#ef4444' },
+};
 
 // 7 Visual Cosmetic Themes (Purely visual — ZERO stat bonuses! Unlocked exclusively per character!)
 export const SKINS: Record<SkinId, SkinDef> = {

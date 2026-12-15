@@ -4,6 +4,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { GameView } from './components/GameView';
 import { LobbyScreen } from './components/LobbyScreen';
 import {
+  CalamityId,
   CharacterId,
   DifficultyTier,
   MapLayoutChoice,
@@ -20,6 +21,7 @@ export const App: React.FC = () => {
   const [runConfig, setRunConfig] = useState<{
     stageId: number;
     difficultyTier: DifficultyTier;
+    calamities: CalamityId[];
     characterId: CharacterId;
     partnerId: CharacterId;
     skinId: SkinId;
@@ -45,13 +47,15 @@ export const App: React.FC = () => {
     characterId: CharacterId,
     partnerId: CharacterId,
     mapLayout: MapLayoutChoice,
-    difficultyTier: DifficultyTier
+    difficultyTier: DifficultyTier,
+    calamities: CalamityId[]
   ) => {
     const skinId: SkinId = profile?.equipped_skins?.[characterId] ?? 'classic';
     const partnerSkinId: SkinId = profile?.equipped_skins?.[partnerId] ?? 'classic';
     setRunConfig({
       stageId,
       difficultyTier,
+      calamities,
       characterId,
       partnerId,
       skinId,
@@ -69,6 +73,7 @@ export const App: React.FC = () => {
       setRunConfig({
         stageId: s.stageId,
         difficultyTier: s.difficultyTier ?? 1,
+        calamities: s.calamities ?? [],
         characterId: s.characterId,
         partnerId: s.partnerId,
         skinId: s.skinId ?? profile?.equipped_skins?.[s.characterId] ?? 'classic',
@@ -131,6 +136,7 @@ export const App: React.FC = () => {
         profile={profile}
         stageId={runConfig.stageId}
         difficultyTier={runConfig.difficultyTier}
+        calamities={runConfig.calamities}
         characterId={runConfig.characterId}
         partnerId={runConfig.partnerId}
         skinId={runConfig.skinId}

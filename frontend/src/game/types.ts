@@ -124,6 +124,24 @@ export interface DifficultyDef {
   description: string;
 }
 
+export type EliteAffix = 'armored' | 'explosive' | 'healer' | 'charger';
+
+export type CalamityId =
+  | 'brutal_hits'
+  | 'twin_bosses'
+  | 'no_healing'
+  | 'hyper_bullets'
+  | 'four_slots';
+
+export interface CalamityDef {
+  id: CalamityId;
+  name: string;
+  icon: string;
+  color: string;
+  goldBonusPct: number;
+  description: string;
+}
+
 export interface RunRecord {
   stage_id: number;
   difficulty_tier?: number;
@@ -374,6 +392,8 @@ export interface HudSnapshot {
   activePacts: DevilPactId[];
   devilAltarChoices: DevilPactId[] | null;
   difficultyTier: DifficultyTier;
+  activeCalamities: CalamityId[];
+  maxWeaponSlots: number;
 }
 
 export type MapLayoutId = 'cross' | 'corridor' | 'x_shape' | 'grid' | 'ring';
@@ -385,6 +405,7 @@ export interface SerializableMidRunState {
   mapLayout?: MapLayoutId;
   stageId: number;
   difficultyTier?: DifficultyTier;
+  calamities?: CalamityId[];
   characterId: CharacterId;
   partnerId: CharacterId;
   skinId?: SkinId;

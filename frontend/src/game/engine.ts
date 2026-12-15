@@ -8,6 +8,8 @@ import {
   DEVIL_PACT_IDS,
   DEVIL_PACTS,
   ELEMENT_SETS,
+  ELITE_AFFIX_META,
+  getCalamityGoldMult,
   getDifficultyDef,
   getPairSynergy,
   getWeaponMaxLevel,
@@ -34,9 +36,11 @@ import {
 import {
   BossChestEvent,
   BossChestRewardItem,
+  CalamityId,
   CharacterId,
   DevilPactId,
   DifficultyTier,
+  EliteAffix,
   HiddenSecretId,
   HudSnapshot,
   ItemId,
@@ -132,6 +136,20 @@ interface Enemy {
   kbVx?: number;
   kbVy?: number;
   hitSquash?: number;
+  affixes?: EliteAffix[];
+  healAuraTimer?: number;
+  chargeState?: 'idle' | 'windup' | 'charging';
+  chargeTimer?: number;
+  chargeDirX?: number;
+  chargeDirY?: number;
+}
+
+interface DeathBomb {
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
 }
 
 type SuperFusionStyle =
@@ -567,6 +585,10 @@ export class GameEngine {
   private merchantAtkBonus = 0;
   private nearCampfireBuff = false;
   private bossArena: BossArena | null = null;
+  // 1/4/6 Challenge Systems: Elite Death Bombs, Tactical Formations, Stackable Calamities
+  private activeCalamities = new Set<CalamityId>();
+  private deathBombs: DeathBomb[] = [];
+  private formationIndex = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -575,6 +597,7 @@ export class GameEngine {
       characterId: CharacterId;
       partnerId: CharacterId;
       difficultyTier?: DifficultyTier;
+      calamities?: CalamityId[];
       skinId?: SkinId;
       partnerSkinId?: SkinId;
       mapLayout?: MapLayoutChoice;
@@ -593,6 +616,7 @@ export class GameEngine {
     this.characterId = config.restoredState ? config.restoredState.characterId : config.characterId;
     this.partnerId = config.restoredState ? config.restoredState.partnerId : config.partnerId;
     this.difficultyTier = config.restoredState?.difficultyTier ?? config.difficultyTier ?? 1;
+    this.activeCalamities = new Set(config.restoredState?.calamities ?? config.calamities ?? []);
     this.skinId = config.restoredState?.skinId ?? config.skinId ?? 'classic';
     this.partnerSkinId = config.restoredState?.partnerSkinId ?? config.partnerSkinId ?? 'classic';
     this.upgrades = config.upgrades;
@@ -1197,6 +1221,18 @@ export class GameEngine {
     );
   }
 
+  private hasCalamity(id: CalamityId): boolean {
+    return this.activeCalamities.has(id);
+  }
+
+  private getMaxWeaponSlots(): number {
+    return this.hasCalamity('four_slots') ? 4 : MAX_WEAPON_SLOTS;
+  }
+
+  private getTotalGoldMult(): number {
+    return getDifficultyDef(this.difficultyTier).goldMult * getCalamityGoldMult(Array.from(this.activeCalamities));
+  }
+
   private restoreState(s: SerializableMidRunState) {
     this.playerX = s.playerX;
     this.playerY = s.playerY;
@@ -1217,7 +1253,7 @@ export class GameEngine {
     this.dinoWaveCount = this.dinoActive ? Math.max(1, Math.floor(Math.max(0, this.elapsedSeconds - STAGE_DURATION_SECONDS) / 30) + 1) : 0;
     this.dinoSpawnTimer = 30;
     this.fusionAnims = [];
-    this.weapons = s.weapons.filter((w) => Boolean(WEAPONS[w.id])).slice(0, MAX_WEAPON_SLOTS).map((w) => ({ ...w }));
+    this.weapons = s.weapons.filter((w) => Boolean(WEAPONS[w.id])).slice(0, this.getMaxWeaponSlots()).map((w) => ({ ...w }));
     this.items = [s.items[0] ?? null, s.items[1] ?? null, s.items[2] ?? null];
     this.ultCooldown = s.ultCooldown;
     this.invincibleTimer = s.invincibleTimer;
@@ -1248,6 +1284,7 @@ export class GameEngine {
       mapLayout: this.mapLayout,
       stageId: this.stageId,
       difficultyTier: this.difficultyTier,
+      calamities: Array.from(this.activeCalamities),
       characterId: this.characterId,
       partnerId: this.partnerId,
       skinId: this.skinId,
@@ -1390,7 +1427,7 @@ export class GameEngine {
           soundEngine.playCoin();
           this.addFloatingText(this.playerX, this.playerY - 30, '該武器已滿級：+80G', '#fde047', 14);
         }
-      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
+      } else if (this.weapons.length < this.getMaxWeaponSlots()) {
         this.weapons.push({
           uid: nextUid('w'),
           id: choice.weaponId,
@@ -1575,7 +1612,7 @@ export class GameEngine {
 
     for (let i = 0; i < tier; i++) {
       const upgradeable = this.weapons.filter((w) => w.level < getWeaponMaxLevel(w.id));
-      if (upgradeable.length > 0 && (this.weapons.length >= MAX_WEAPON_SLOTS || Math.random() < 0.72)) {
+      if (upgradeable.length > 0 && (this.weapons.length >= this.getMaxWeaponSlots() || Math.random() < 0.72)) {
         const picked = upgradeable[Math.floor(Math.random() * upgradeable.length)];
         const maxLv = getWeaponMaxLevel(picked.id);
         picked.level = Math.min(maxLv, picked.level + 1);
@@ -1586,7 +1623,7 @@ export class GameEngine {
           newLevel: picked.level,
           label: `⬆ ${WEAPONS[picked.id].name} 強化至 Lv.${picked.level}！`,
         });
-      } else if (this.weapons.length < MAX_WEAPON_SLOTS) {
+      } else if (this.weapons.length < this.getMaxWeaponSlots()) {
         const ownedIds = new Set(this.weapons.map((w) => w.id));
         const unowned = BASE_WEAPON_IDS.filter((id) => !ownedIds.has(id));
         if (unowned.length > 0) {
@@ -1966,7 +2003,7 @@ export class GameEngine {
     if (this.getElementTier('thunder') >= 2) mult *= 0.85;
     if (this.hasPact('blood_frenzy')) mult *= 0.7;
     if (this.hasPact('lone_wolf')) {
-      const emptySlots = Math.max(0, MAX_WEAPON_SLOTS - this.weapons.length);
+      const emptySlots = Math.max(0, this.getMaxWeaponSlots() - this.weapons.length);
       mult *= Math.max(0.45, 1 - emptySlots * 0.12);
     }
     return mult;
@@ -2002,7 +2039,7 @@ export class GameEngine {
     if (this.hasPact('glass_cannon')) mult += 1.2;
     if (this.hasPact('greed_king')) mult += Math.min(1.0, Math.floor(this.gold / 100) * 0.04);
     if (this.hasPact('lone_wolf')) {
-      const emptySlots = Math.max(0, MAX_WEAPON_SLOTS - this.weapons.length);
+      const emptySlots = Math.max(0, this.getMaxWeaponSlots() - this.weapons.length);
       mult += emptySlots * 0.3;
     }
     return mult;
@@ -2284,9 +2321,17 @@ export class GameEngine {
     if (nextWave > this.currentWaveTier && !this.dinoActive) {
       this.currentWaveTier = nextWave;
       soundEngine.playBossSpawn();
-      const bossName = this.spawnWaveElite(nextWave);
-      this.showBanner(`👑 第 ${(nextWave - 1) * 2} 分鐘小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
-      this.spawnSurroundRing(Math.round((16 + nextWave * 4) * this.getMinuteScale()));
+      const bossName = this.spawnWaveElite(nextWave, false);
+      if (this.hasCalamity('twin_bosses')) {
+        const secondBoss = this.spawnWaveElite(nextWave, true);
+        this.showBanner(
+          `👑👑 雙倍首領災厄！第 ${(nextWave - 1) * 2} 分鐘【${bossName}】＋【${secondBoss}】雙王聯手降臨！`,
+          5.5
+        );
+      } else {
+        this.showBanner(`👑 第 ${(nextWave - 1) * 2} 分鐘小Boss【${bossName}】降臨！擊殺掉落大量金錢、經驗與武器寶箱！`, 5.0);
+      }
+      this.spawnTacticalFormation(Math.round((16 + nextWave * 4) * this.getMinuteScale()));
     }
 
     // 10-minute mark: Stage Clear + Pure Dinosaur Boss Rush (clear all small mobs + stronger Dino every 30s!)
@@ -2323,8 +2368,7 @@ export class GameEngine {
       this.postDinoBonusTimer += dt;
       if (this.postDinoBonusTimer >= 10) {
         this.postDinoBonusTimer -= 10;
-        const diffDef = getDifficultyDef(this.difficultyTier);
-        const bonus = Math.round((50 + Math.max(0, this.dinoWaveCount - 1) * 15) * diffDef.goldMult);
+        const bonus = Math.round((50 + Math.max(0, this.dinoWaveCount - 1) * 15) * this.getTotalGoldMult());
         this.gold += bonus;
         this.addFloatingText(this.playerX, this.playerY - 40, `恐龍生存獎金 +${bonus}G!`, '#fde047', 16);
       }
@@ -2559,7 +2603,7 @@ export class GameEngine {
             cf.healTick -= dt;
             if (cf.healTick <= 0) {
               cf.healTick = 4.0;
-              if (this.hp < this.maxHp) {
+              if (this.hp < this.maxHp && !this.hasCalamity('no_healing')) {
                 this.hp = Math.min(this.maxHp, this.hp + 1);
                 soundEngine.playPickup();
                 this.addFloatingText(this.playerX, this.playerY - 30, '🔥 營火暖身 +1♥！', '#fdba74', 14);
@@ -2578,6 +2622,35 @@ export class GameEngine {
       if (this.weatherCooldown <= 0) {
         this.spawnSeasonalWeather();
       }
+    }
+
+    // 1. Explosive Elite Death Bombs countdown & blast!
+    if (this.deathBombs.length > 0) {
+      const remainingBombs: DeathBomb[] = [];
+      for (const b of this.deathBombs) {
+        b.timer -= dt;
+        if (b.timer <= 0) {
+          soundEngine.playExplosion();
+          this.shockwaves.push({
+            x: b.x,
+            y: b.y,
+            radius: 12,
+            maxRadius: b.radius,
+            color: '#ef4444',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          this.spawnBurst(b.x, b.y, '#f97316', 18);
+          if (Math.hypot(this.playerX - b.x, this.playerY - b.y) <= b.radius + 8) {
+            if (this.invincibleTimer <= 0 && this.hurtIFrames <= 0) {
+              this.handlePlayerHit(false, 2, '被自爆菁英臨死大爆炸重創倒下！');
+            }
+          }
+        } else {
+          remainingBombs.push(b);
+        }
+      }
+      this.deathBombs = remainingBombs;
     }
 
     // 5. Timed Dynamic Map Events (Capture Ring / Challenge Obelisk / Wandering Merchant)
@@ -2624,11 +2697,23 @@ export class GameEngine {
               this.gold -= cost;
               ev.purchased = true;
               this.merchantAtkBonus += 0.08;
-              this.hp = Math.min(this.maxHp, this.hp + 2);
+              const noHeal = this.hasCalamity('no_healing');
+              if (!noHeal) this.hp = Math.min(this.maxHp, this.hp + 2);
               soundEngine.playEventComplete();
               this.spawnBurst(ev.x, ev.y, '#facc15', 18);
-              this.addFloatingText(this.playerX, this.playerY - 34, '🏕️ 神秘補給！+2♥ & 攻擊+8%！', '#fde047', 16);
-              this.showBanner('🏕️ 流浪商人交易成功！回復 2♥ 且本局全武器攻擊永久 +8%！', 3.8);
+              this.addFloatingText(
+                this.playerX,
+                this.playerY - 34,
+                noHeal ? '🏕️ 神秘補給！攻擊+8%（禁藥）' : '🏕️ 神秘補給！+2♥ & 攻擊+8%！',
+                '#fde047',
+                16
+              );
+              this.showBanner(
+                noHeal
+                  ? '🏕️ 流浪商人交易成功！本局全武器攻擊永久 +8%（禁藥試煉不回血）！'
+                  : '🏕️ 流浪商人交易成功！回復 2♥ 且本局全武器攻擊永久 +8%！',
+                3.8
+              );
               this.activeMapEvent = null;
               this.emitHud();
             }
@@ -2734,13 +2819,13 @@ export class GameEngine {
     this.spawnBurst(ev.x, ev.y, '#fde047', 26);
 
     if (ev.kind === 'capture_ring') {
-      const bonusGold = Math.round(120 * getDifficultyDef(this.difficultyTier).goldMult);
+      const bonusGold = Math.round(120 * this.getTotalGoldMult());
       this.gold += bonusGold;
       this.pickups.push({ x: ev.x, y: ev.y, kind: 'weapon_chest', value: 1, bobOffset: 0 });
       this.addFloatingText(ev.x, ev.y - 28, `🔮 佔領成功！+${bonusGold}G & 武器寶箱！`, '#fde047', 16);
       this.showBanner(`🔮 守護光圈佔領完成！獲得 +${bonusGold}G 與金色武器寶箱！`, 4.0);
     } else if (ev.kind === 'challenge_obelisk') {
-      const bonusGold = Math.round(240 * getDifficultyDef(this.difficultyTier).goldMult);
+      const bonusGold = Math.round(240 * this.getTotalGoldMult());
       this.gold += bonusGold;
       for (let i = 0; i < 8; i++) {
         const a = (Math.PI * 2 * i) / 8;
@@ -4612,8 +4697,8 @@ export class GameEngine {
         soundEngine.playCrateBreak();
         this.spawnBurst(c.x, c.y, '#d97706', 10);
         const roll = Math.random();
-        if (roll < 0.45) {
-          const goldVal = Math.round((28 + this.level * 4) * getDifficultyDef(this.difficultyTier).goldMult);
+        if (roll < 0.45 || (roll < 0.72 && this.hasCalamity('no_healing'))) {
+          const goldVal = Math.round((28 + this.level * 4) * this.getTotalGoldMult());
           this.pickups.push({ x: c.x, y: c.y, kind: 'gold', value: goldVal, bobOffset: Math.random() * 6 });
           this.addFloatingText(c.x, c.y - 18, `📦 寶箱金幣 +${goldVal}G`, '#fde047', 13);
         } else if (roll < 0.72) {
@@ -4784,11 +4869,11 @@ export class GameEngine {
     const diff = getDifficultyDef(this.difficultyTier);
     const maxCap = Math.round(320 * minScale * diff.spawnMult);
 
-    // Frequent surging surround rings every 26 seconds for genuine challenge!
+    // Tactical Swarm Formations every 26 seconds (Pincer Walls / Corner Assassins / Shrinking Ring)!
     this.ringSpawnTimer -= dt;
     if (this.ringSpawnTimer <= 0) {
       this.ringSpawnTimer = 26;
-      this.spawnSurroundRing(Math.round((14 + this.currentWaveTier * 4) * minScale * diff.spawnMult));
+      this.spawnTacticalFormation(Math.round((14 + this.currentWaveTier * 4) * minScale * diff.spawnMult));
     }
 
     if (this.enemies.length >= maxCap) return;
@@ -4804,7 +4889,7 @@ export class GameEngine {
       const pt = this.findNearbyPlayablePoint(this.playerX, this.playerY, 410, 580, 26);
       if (!pt) continue;
       const kind = this.pickEnemyKind(wave);
-      const isElite = wave >= 2 && Math.random() < 0.04 * wave * diff.spawnMult;
+      const isElite = (wave >= 2 || this.difficultyTier >= 3) && Math.random() < 0.045 * wave * diff.spawnMult;
       this.spawnSingleEnemy(kind, pt.x, pt.y, wave, isElite);
     }
 
@@ -4813,23 +4898,68 @@ export class GameEngine {
     this.spawnTimer = baseInterval / (minScale * Math.sqrt(diff.spawnMult));
   }
 
-  private spawnSurroundRing(count: number) {
+  private spawnTacticalFormation(count: number) {
     const wave = this.currentWaveTier;
     const diff = getDifficultyDef(this.difficultyTier);
-    const maxCap = Math.round(320 * this.getMinuteScale() * diff.spawnMult);
-    const radius = 385;
+    const maxCap = Math.round(330 * this.getMinuteScale() * diff.spawnMult);
     const kind = this.pickEnemyKind(wave);
-    for (let i = 0; i < count; i++) {
-      if (this.enemies.length >= maxCap) break;
-      const ang = (Math.PI * 2 * i) / count;
-      const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
-      const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
-      if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
-      this.spawnSingleEnemy(kind, sx, sy, wave, false);
+    const mode = this.formationIndex % 3;
+    this.formationIndex += 1;
+
+    if (mode === 0) {
+      // ⚔️ Formation 1: Pincer Walls (左右夾擊人牆)
+      const perSide = Math.max(6, Math.floor(count * 0.55));
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < perSide; i++) {
+          if (this.enemies.length >= maxCap) break;
+          const frac = perSide > 1 ? i / (perSide - 1) - 0.5 : 0;
+          const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + side * 370));
+          const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + frac * 480));
+          if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
+          const isLeader = i === Math.floor(perSide / 2);
+          this.spawnSingleEnemy(kind, sx, sy, wave, isLeader, { hpMult: 1.3, speedMult: 0.94 });
+        }
+      }
+      this.showBanner('⚔️ 戰術魔潮【左右夾擊人牆】壓境！快用水平開路技或彈簧跳板突圍！', 3.4);
+    } else if (mode === 1) {
+      // 🗡️ Formation 2: Four-Corner Assassin Squads (四角高速刺客隊)
+      const perCorner = Math.max(3, Math.floor(count / 4));
+      const corners: [number, number][] = [
+        [-340, -250],
+        [340, -250],
+        [-340, 250],
+        [340, 250],
+      ];
+      for (const [cx, cy] of corners) {
+        for (let i = 0; i < perCorner; i++) {
+          if (this.enemies.length >= maxCap) break;
+          const jitterX = (Math.random() - 0.5) * 65;
+          const jitterY = (Math.random() - 0.5) * 65;
+          const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + cx + jitterX));
+          const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + cy + jitterY));
+          if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
+          const fastKind: EnemyKind = wave >= 3 ? 'enderman' : 'spider';
+          this.spawnSingleEnemy(fastKind, sx, sy, wave, i === 0, { hpMult: 0.72, speedMult: 1.52 });
+        }
+      }
+      this.showBanner('🗡️ 戰術魔潮【四角高速刺客隊】突襲！小心四方高速衝撞！', 3.4);
+    } else {
+      // 🌀 Formation 3: Shrinking Surround Ring (壓縮包圍陣)
+      const radius = 385;
+      for (let i = 0; i < count; i++) {
+        if (this.enemies.length >= maxCap) break;
+        const ang = (Math.PI * 2 * i) / count;
+        const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
+        const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
+        if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
+        const isRingElite = i === 0 || i === Math.floor(count / 2);
+        this.spawnSingleEnemy(kind, sx, sy, wave, isRingElite);
+      }
+      this.showBanner('🌀 戰術魔潮【壓縮包圍陣】合圍！菁英領隊現身！', 3.2);
     }
   }
 
-  private spawnWaveElite(wave: number): string {
+  private spawnWaveElite(wave: number, isTwin = false): string {
     const minScale = this.getMinuteScale();
     const diff = getDifficultyDef(this.difficultyTier);
     const bossConfigs: { kind: EnemyKind; name: string; hpMult: number; speed: number }[] = [
@@ -4838,14 +4968,20 @@ export class GameEngine {
       { kind: 'golem', name: '遠古鐵魔像將軍', hpMult: 50, speed: 126 },
       { kind: 'warden', name: '深淵守望者霸主', hpMult: 65, speed: 148 },
     ];
-    const cfg = bossConfigs[Math.min(bossConfigs.length - 1, Math.max(0, wave - 2))];
+    const baseIdx = Math.min(bossConfigs.length - 1, Math.max(0, wave - 2));
+    const idx = isTwin ? (baseIdx + 1) % bossConfigs.length : baseIdx;
+    const cfg = bossConfigs[idx];
     const pt =
       this.findNearbyPlayablePoint(this.playerX, this.playerY, 220, 290, 38) ??
       this.findNearbyPlayablePoint(this.playerX, this.playerY, 150, 230, 24);
-    const sx = pt ? pt.x : this.playerX + (this.playerFacingRight ? 210 : -210);
+    const sx = isTwin
+      ? this.playerX + (this.playerFacingRight ? -220 : 220)
+      : pt
+      ? pt.x
+      : this.playerX + (this.playerFacingRight ? 210 : -210);
     const sy = pt ? pt.y : this.playerY;
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * diff.hpMult * minScale);
+    const maxHp = Math.round(173 * cfg.hpMult * stage.difficultyMult * diff.hpMult * minScale * (isTwin ? 0.85 : 1));
     this.enemies.push({
       id: this.enemyIdCounter++,
       kind: cfg.kind,
@@ -4867,7 +5003,7 @@ export class GameEngine {
       isElite: true,
       isMiniBoss: true,
       bossName: cfg.name,
-      bossSkillTimer: 2.0,
+      bossSkillTimer: isTwin ? 2.8 : 2.0,
       bossSkillCount: 0,
     });
     this.shockwaves.push({
@@ -4880,17 +5016,27 @@ export class GameEngine {
       maxLife: 0.65,
     });
     this.spawnBurst(sx, sy, '#c084fc', 24);
-    this.triggerBossArena((this.playerX + sx) / 2, (this.playerY + sy) / 2, false);
+    if (!isTwin) {
+      this.triggerBossArena((this.playerX + sx) / 2, (this.playerY + sy) / 2, false);
+    }
     return cfg.name;
   }
 
-  private spawnSingleEnemy(kind: EnemyKind, sx: number, sy: number, wave: number, isElite: boolean) {
+  private spawnSingleEnemy(
+    kind: EnemyKind,
+    sx: number,
+    sy: number,
+    wave: number,
+    isElite: boolean,
+    overrides?: { hpMult?: number; speedMult?: number }
+  ) {
     const stage = STAGES[this.stageId - 1] || STAGES[0];
     const diff = getDifficultyDef(this.difficultyTier);
     const minScale = this.getMinuteScale();
     const waveHpMult = 1 + (wave - 1) * 0.72;
-    const hpScale = stage.difficultyMult * diff.hpMult * waveHpMult * minScale * (isElite ? 4.0 : 1);
-    const spdScale = (1.05 + (wave - 1) * 0.06) * diff.speedMult * minScale;
+    let hpScale =
+      stage.difficultyMult * diff.hpMult * waveHpMult * minScale * (isElite ? 4.0 : 1) * (overrides?.hpMult ?? 1);
+    const spdScale = (1.05 + (wave - 1) * 0.06) * diff.speedMult * minScale * (overrides?.speedMult ?? 1);
 
     let baseHp = 24;
     let speed = 82;
@@ -4926,9 +5072,21 @@ export class GameEngine {
         baseHp = 140; speed = 88; radius = 24; xpValue = 36; break;
     }
 
+    // 1. Roll 1–2 Tactical Affixes for Elite Monsters!
+    let affixes: EliteAffix[] | undefined;
     if (isElite) {
       radius = Math.round(radius * 1.35);
       xpValue *= 4;
+      const pool: EliteAffix[] = ['armored', 'explosive', 'healer', 'charger'];
+      const first = pool[Math.floor(Math.random() * pool.length)];
+      affixes = [first];
+      if (this.difficultyTier >= 3 || this.activeCalamities.size >= 2) {
+        const rest = pool.filter((a) => a !== first);
+        affixes.push(rest[Math.floor(Math.random() * rest.length)]);
+      }
+      if (affixes.includes('armored')) {
+        hpScale *= 1.35;
+      }
     }
 
     this.enemies.push({
@@ -4950,6 +5108,10 @@ export class GameEngine {
       walkPhase: Math.random() * 6,
       facingRight: true,
       isElite,
+      affixes,
+      healAuraTimer: affixes?.includes('healer') ? 2.0 : undefined,
+      chargeState: affixes?.includes('charger') ? 'idle' : undefined,
+      chargeTimer: affixes?.includes('charger') ? 2.8 + Math.random() * 1.2 : undefined,
     });
   }
 
@@ -5094,10 +5256,67 @@ export class GameEngine {
         moveMult = e.isDino ? 0.85 : e.isMiniBoss ? 0.8 : 0.45;
       }
 
+      // 1. Elite Affix: 💚 Healer Aura (heals nearby allies 10% every 2.2s!)
+      if (!isFrozen && e.affixes?.includes('healer') && dist < 680) {
+        e.healAuraTimer = (e.healAuraTimer ?? 2.2) - dt;
+        if (e.healAuraTimer <= 0) {
+          e.healAuraTimer = 2.2;
+          let healedAny = false;
+          for (const ally of this.enemies) {
+            if (ally.hp > 0 && ally.hp < ally.maxHp && !ally.isDino && Math.hypot(ally.x - e.x, ally.y - e.y) <= 150) {
+              ally.hp = Math.min(ally.maxHp, ally.hp + Math.round(ally.maxHp * 0.1));
+              healedAny = true;
+            }
+          }
+          if (healedAny) {
+            this.shockwaves.push({
+              x: e.x,
+              y: e.y,
+              radius: 14,
+              maxRadius: 150,
+              color: '#4ade80',
+              life: 0.32,
+              maxLife: 0.32,
+            });
+            this.addFloatingText(e.x, e.y - e.radius - 16, '💚 治療靈氣!', '#4ade80', 12);
+          }
+        }
+      }
+
+      // 1. Elite Affix: ⚡ Charger (telegraphed red aim line windup -> 3.4x burst dash!)
+      let chargerOverrideDir: { x: number; y: number; spdMult: number } | null = null;
+      if (!isFrozen && e.affixes?.includes('charger') && dist < 520) {
+        e.chargeTimer = (e.chargeTimer ?? 3.6) - dt;
+        if (e.chargeState === 'windup') {
+          moveMult = 0; // Pause briefly while aiming red telegraph line
+          if (e.chargeTimer <= 0) {
+            e.chargeState = 'charging';
+            e.chargeTimer = 0.52;
+            soundEngine.playSword();
+          }
+        } else if (e.chargeState === 'charging') {
+          chargerOverrideDir = {
+            x: e.chargeDirX ?? dx / dist,
+            y: e.chargeDirY ?? dy / dist,
+            spdMult: 3.4,
+          };
+          if (e.chargeTimer <= 0) {
+            e.chargeState = 'idle';
+            e.chargeTimer = 4.2;
+          }
+        } else if (e.chargeTimer <= 0 && dist > 60 && dist < 390) {
+          e.chargeState = 'windup';
+          e.chargeTimer = 0.85;
+          e.chargeDirX = dx / dist;
+          e.chargeDirY = dy / dist;
+          moveMult = 0;
+        }
+      }
+
       if (moveMult > 0) {
-        const spd = e.speed * moveMult * this.getEnemySpeedMult();
-        let dirX = dx / dist;
-        let dirY = dy / dist;
+        const spd = e.speed * moveMult * this.getEnemySpeedMult() * (chargerOverrideDir?.spdMult ?? 1);
+        let dirX = chargerOverrideDir ? chargerOverrideDir.x : dx / dist;
+        let dirY = chargerOverrideDir ? chargerOverrideDir.y : dy / dist;
         if (e.isTreasureGoblin) {
           // Flee away from player while curving tangentially so it stays chaseable!
           const fleeAng = Math.atan2(-dy, -dx) + (dist > 360 ? 1.15 : 0.45);
@@ -5108,7 +5327,7 @@ export class GameEngine {
         let ny = e.y + dirY * spd * dt;
 
         // Lightweight neighbor separation so monsters form a dense surging wall instead of stacking on 1 point
-        if (!e.isDino && !e.isMiniBoss && i > 0) {
+        if (!e.isDino && !e.isMiniBoss && !chargerOverrideDir && i > 0) {
           const checkStart = Math.max(0, i - 6);
           for (let j = checkStart; j < i; j++) {
             const o = this.enemies[j];
@@ -5147,10 +5366,12 @@ export class GameEngine {
         e.walkPhase += dt * (e.isDino ? 8 : 7);
       }
 
+      const fireRateMult = this.hasCalamity('hyper_bullets') ? 1.4 : 1;
+
       // Final Mega-Boss Dinosaur Skills (Dragon-Breath Barrage + T-Rex Charge!)
       if (e.isDino && !isFrozen && dist < 880) {
         const tier = e.dinoTier ?? 1;
-        e.bossSkillTimer = (e.bossSkillTimer ?? 3.2) - dt;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 3.2) - dt * fireRateMult;
         if (e.bossSkillTimer <= 0) {
           e.bossSkillTimer = Math.max(2.2, 3.6 - (tier - 1) * 0.25);
           this.triggerDinoBossSkill(e, dx, dy, dist);
@@ -5159,7 +5380,7 @@ export class GameEngine {
 
       // Challenging Mini-Boss Special Skills (Bullet-Hell Rings, Dash Lunge, Guard Summons!)
       if (e.isMiniBoss && !isFrozen && dist < 760) {
-        e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt * fireRateMult;
         if (e.bossSkillTimer <= 0) {
           e.bossSkillTimer = 2.1;
           this.triggerMiniBossSkill(e, dx, dy, dist);
@@ -5175,7 +5396,7 @@ export class GameEngine {
           e.kind === 'shulker' ||
           e.kind === 'warden'
         ) {
-          e.shootTimer -= dt;
+          e.shootTimer -= dt * fireRateMult;
           if (e.shootTimer <= 0) {
             this.fireEnemyBullets(e, Math.atan2(dy, dx));
             e.shootTimer =
@@ -5195,7 +5416,8 @@ export class GameEngine {
             const dinoDmg = 3 + (tier - 1);
             this.handlePlayerHit(false, dinoDmg, `被大Boss【恐龍 Lv.${tier}】重擊倒下！`);
           } else {
-            this.handlePlayerHit(false, 1);
+            const contactDmg = this.hasCalamity('brutal_hits') ? 2 : 1;
+            this.handlePlayerHit(false, contactDmg);
           }
         }
       }
@@ -5440,12 +5662,13 @@ export class GameEngine {
   private updateEnemyBullets(dt: number) {
     const alive: EnemyBullet[] = [];
     const frozen = this.freezeTimer > 0;
+    const spdMult = this.hasCalamity('hyper_bullets') ? 1.5 : 1;
     for (const b of this.enemyBullets) {
       b.life -= dt;
       if (b.life <= 0) continue;
       if (!frozen) {
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
+        b.x += b.vx * spdMult * dt;
+        b.y += b.vy * spdMult * dt;
       }
       // Solid terrain obstacles block enemy bullets (tactical cover!)
       if (this.pointHitsObstacle(b.x, b.y, b.radius * 0.5)) {
@@ -5485,7 +5708,8 @@ export class GameEngine {
     const defPct = this.getDefensePct();
     const dmg = Math.max(1, Math.round(damage));
     this.hp = Math.max(0, this.hp - dmg);
-    this.hurtIFrames = 0.45 + defPct * 0.022;
+    const baseIFrames = 0.45 + defPct * 0.022;
+    this.hurtIFrames = this.hasCalamity('brutal_hits') ? baseIFrames * 0.5 : baseIFrames;
     soundEngine.playHurt();
     this.addFloatingText(
       this.playerX,
@@ -5591,7 +5815,13 @@ export class GameEngine {
     // Smooth directional velocity knockback (zero camera shake, super tactile flinch!)
     const strikeAng = opts?.hitAngle ?? Math.atan2(e.y - this.playerY, e.x - this.playerX);
     if (!e.isDino) {
-      const resist = e.isMiniBoss ? 0.22 : e.isElite ? 0.55 : 1.0;
+      const resist = e.isMiniBoss
+        ? 0.22
+        : e.affixes?.includes('armored')
+        ? 0.15
+        : e.isElite
+        ? 0.55
+        : 1.0;
       const baseKb = opts?.knockbackSpeed ?? (isCrit ? 195 : isHeavy ? 180 : 115);
       const kb = baseKb * (isCrit ? 1.25 : 1) * resist;
       e.kbVx = Math.cos(strikeAng) * kb;
@@ -5723,11 +5953,22 @@ export class GameEngine {
       }
     }
 
+    // 1. Elite Affix: 💥 Explosive spawns a 1.25s red warning bomb on death!
+    if (e.affixes?.includes('explosive')) {
+      this.deathBombs.push({
+        x: e.x,
+        y: e.y,
+        radius: 96,
+        timer: 1.25,
+        maxTimer: 1.25,
+      });
+      this.addFloatingText(e.x, e.y - e.radius - 12, '💥 自爆預警！快閃開！', '#f97316', 14);
+    }
+
     if (e.isDino) {
       this.dinoKilled = true;
       const tier = e.dinoTier ?? 1;
-      const diff = getDifficultyDef(this.difficultyTier);
-      const bonus = Math.round(800 * this.stageId * tier * diff.goldMult);
+      const bonus = Math.round(800 * this.stageId * tier * this.getTotalGoldMult());
       this.gold += bonus;
       soundEngine.playVictory();
       this.showBanner(`🦖 屠龍成功！擊殺大Boss【恐龍 Lv.${tier}】獲得屠龍賞金 +${bonus}G！`, 5);
@@ -5735,7 +5976,7 @@ export class GameEngine {
     }
 
     const stage = STAGES[this.stageId - 1] || STAGES[0];
-    const diffGoldMult = getDifficultyDef(this.difficultyTier).goldMult;
+    const diffGoldMult = this.getTotalGoldMult();
 
     // Random Event: Treasure Goblin Defeated -> Gold Fountain + Free Reroll!
     if (e.isTreasureGoblin) {
@@ -5848,12 +6089,13 @@ export class GameEngine {
   }
 
   // Weighted item roll: Revive Totem is much rarer (~4% base, ~1% if already holding one)
-  // vs ~24% each for heal / invincible / freeze / magnet.
+  // vs ~24% each for heal / invincible / freeze / magnet (heal disabled under no_healing Calamity!).
   private rollRandomItemId(): ItemId {
     const alreadyHasRevive = this.items.includes('revive');
+    const noHeal = this.hasCalamity('no_healing');
     const weights: Record<ItemId, number> = {
       revive: alreadyHasRevive ? 1 : 4,
-      heal: 24,
+      heal: noHeal ? 0 : 24,
       invincible: 24,
       freeze: 24,
       magnet: 24,
@@ -5865,7 +6107,7 @@ export class GameEngine {
       r -= weights[id];
       if (r <= 0) return id;
     }
-    return 'heal';
+    return noHeal ? 'magnet' : 'heal';
   }
 
   private updatePickups(dt: number) {
@@ -5938,9 +6180,11 @@ export class GameEngine {
       this.xpToNext = calcNextLevelXp(this.level);
 
       this.maxHp += 1;
-      this.hp = Math.min(this.maxHp, this.hp + 1);
+      if (!this.hasCalamity('no_healing')) {
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+      }
 
-      const diffGoldMult = getDifficultyDef(this.difficultyTier).goldMult;
+      const diffGoldMult = this.getTotalGoldMult();
       const baseLvGold = Math.round((20 + this.level * 3) * diffGoldMult);
       const lvGold = this.characterId === 'lin_dad' ? Math.round(baseLvGold * 1.1) : baseLvGold;
       this.gold += lvGold;
@@ -5972,7 +6216,7 @@ export class GameEngine {
 
     const usedIds = new Set<WeaponId>();
 
-    if (this.weapons.length >= MAX_WEAPON_SLOTS) {
+    if (this.weapons.length >= this.getMaxWeaponSlots()) {
       // All 6 slots full -> only offer upgrades for owned weapons below max level
       for (const w of upgradeableOwned) {
         if (choices.length >= weaponChoiceTarget) break;
@@ -7352,6 +7596,33 @@ export class GameEngine {
       }
     }
 
+    // 6.9 Explosive Elite Death Bomb Warning Zones (1.25s red countdown telegraph!)
+    for (const b of this.deathBombs) {
+      const progress = 1 - b.timer / Math.max(0.01, b.maxTimer);
+      ctx.save();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.fill();
+      // Expanding inner detonation progress ring
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius * progress, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '900 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`💥 ${b.timer.toFixed(1)}s`, b.x, b.y + 4);
+      ctx.restore();
+    }
+
     // 7. Enemies
     const isFrozen = this.freezeTimer > 0;
     let activeMiniBoss: Enemy | null = null;
@@ -7361,7 +7632,7 @@ export class GameEngine {
         continue;
       }
       if (e.isMiniBoss) {
-        // Glowing purple-gold Boss aura ring beneath every 3-minute Mini-Boss!
+        // Glowing purple-gold Boss aura ring beneath every 2-minute Mini-Boss!
         ctx.save();
         ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 3;
@@ -7370,6 +7641,42 @@ export class GameEngine {
         ctx.ellipse(e.x, e.y + e.radius * 0.55, e.radius * 1.18, e.radius * 0.45, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+      }
+      // 1. Elite Affix visual telegraphs (Healer aura, Armored shield ring, Charger red aiming line!)
+      if (e.affixes && e.affixes.length > 0) {
+        if (e.affixes.includes('healer')) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.36)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 8]);
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 148, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (e.affixes.includes('armored')) {
+          ctx.save();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.72;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.radius + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (e.affixes.includes('charger') && e.chargeState === 'windup' && e.chargeDirX !== undefined && e.chargeDirY !== undefined) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+          ctx.lineWidth = 3.5;
+          ctx.setLineDash([10, 6]);
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(e.x + e.chargeDirX * 260, e.y + e.chargeDirY * 260);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
       }
       if (e.hitSquash && e.hitSquash > 0.02) {
         ctx.save();
@@ -7410,6 +7717,12 @@ export class GameEngine {
           ctx.textAlign = 'center';
           ctx.fillStyle = '#f5d0fe';
           ctx.fillText(`👑 ${e.bossName ?? '小Boss'}`, e.x, by - 4);
+        } else if (e.affixes && e.affixes.length > 0) {
+          const badge = e.affixes.map((af) => `${ELITE_AFFIX_META[af].icon}${ELITE_AFFIX_META[af].name}`).join(' ');
+          ctx.font = '900 10px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = ELITE_AFFIX_META[e.affixes[0]].color;
+          ctx.fillText(badge, e.x, by - 3);
         }
       }
     }
@@ -7965,6 +8278,8 @@ export class GameEngine {
       activeElementSets: computeElementSets(this.weapons),
       activePacts: Array.from(this.activePacts),
       devilAltarChoices: this.devilAltarChoices ? [...this.devilAltarChoices] : null,
+      activeCalamities: Array.from(this.activeCalamities),
+      maxWeaponSlots: this.getMaxWeaponSlots(),
     });
   }
 }

@@ -20,6 +20,7 @@ import {
 import { GameEngine } from '../game/engine';
 import {
   AwardedSkinDrop,
+  CalamityId,
   CharacterId,
   DifficultyTier,
   HudSnapshot,
@@ -35,6 +36,7 @@ interface Props {
   profile: PlayerProfile;
   stageId: number;
   difficultyTier?: DifficultyTier;
+  calamities?: CalamityId[];
   characterId: CharacterId;
   partnerId: CharacterId;
   skinId?: SkinId;
@@ -54,6 +56,7 @@ export const GameView: React.FC<Props> = ({
   profile,
   stageId,
   difficultyTier = 1,
+  calamities = [],
   characterId,
   partnerId,
   skinId = 'classic',
@@ -83,6 +86,7 @@ export const GameView: React.FC<Props> = ({
 
   const actualStageId = restoredState ? restoredState.stageId : stageId;
   const actualDifficulty: DifficultyTier = restoredState?.difficultyTier ?? difficultyTier;
+  const actualCalamities: CalamityId[] = restoredState?.calamities ?? calamities;
   const actualCharId = restoredState ? restoredState.characterId : characterId;
   const actualPartnerId = restoredState ? restoredState.partnerId : partnerId;
   const actualSkinId: SkinId = restoredState?.skinId ?? skinId;
@@ -121,6 +125,7 @@ export const GameView: React.FC<Props> = ({
     const engine = new GameEngine(canvas, {
       stageId: actualStageId,
       difficultyTier: actualDifficulty,
+      calamities: actualCalamities,
       characterId: actualCharId,
       partnerId: actualPartnerId,
       skinId: actualSkinId,
@@ -466,9 +471,14 @@ export const GameView: React.FC<Props> = ({
                   />
                 </div>
               )}
+              {hud.activeCalamities.length > 0 && (
+                <div style={{ fontSize: isPhone ? 9.5 : 10.5, fontWeight: 900, color: '#f87171', marginTop: 1 }}>
+                  ☠️ {hud.activeCalamities.length} 災厄啟用（金幣 ×{(1 + hud.activeCalamities.length * 0.3).toFixed(1)}）
+                </div>
+              )}
             </div>
 
-            {/* Right: Responsive 6 Weapon Slots + 3 Item Slots + Controls */}
+            {/* Right: Responsive Weapon Slots (6, or 4 under four_slots Calamity) + 3 Item Slots + Controls */}
             <div
               style={{
                 display: 'flex',
@@ -479,9 +489,9 @@ export const GameView: React.FC<Props> = ({
                 width: isPhone ? '100%' : 'auto',
               }}
             >
-              {/* 6 Adaptive Clickable Weapon Slots */}
+              {/* Adaptive Clickable Weapon Slots */}
               <div style={{ display: 'flex', gap: slotGap }}>
-                {Array.from({ length: MAX_WEAPON_SLOTS }).map((_, i) => {
+                {Array.from({ length: hud.maxWeaponSlots ?? MAX_WEAPON_SLOTS }).map((_, i) => {
                   const w = hud.weapons[i];
                   const isSelected = selectedWeaponIdx === i;
                   let canFuseWithSelected = false;
