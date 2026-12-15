@@ -134,11 +134,11 @@ export const CALAMITIES: CalamityDef[] = [
   },
   {
     id: 'hyper_bullets',
-    name: '極速彈幕',
+    name: '極速狂潮',
     icon: '🌪️',
     color: '#38bdf8',
     goldBonusPct: 30,
-    description: '敵人子彈飛行速度 +50%、射擊頻率 +40%！',
+    description: '全體怪物移動速度 +25%、首領與衝鋒技能冷卻加快 40%！',
   },
   {
     id: 'four_slots',

@@ -626,10 +626,10 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Step 4: Select Map Layout Shape (10x Expanded 80,000x80,000 World!) */}
+            {/* Step 4: Select Map Layout Shape (10x Expanded 800,000x800,000 Seamless Endless World!) */}
             <div>
               <h3 style={{ margin: '0 0 10px', color: '#c084fc', fontSize: 16 }}>
-                4. 選擇地圖地形形狀（再擴大 10 倍・80,000 × 80,000 超巨型戰場！）
+                4. 選擇地圖地形形狀（再擴大 10 倍・800,000 × 800,000 上下左右無縫銜接・沒有盡頭！）
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
                 <div

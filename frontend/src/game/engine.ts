@@ -333,9 +333,12 @@ interface Shockwave {
   maxLife: number;
 }
 
-const WORLD_HALF = 40000; // 10x+ expanded colossal 80,000 x 80,000 world!
 const TILE_SIZE = 48;
 const CHUNK_SIZE = TILE_SIZE * 12; // 576x576 per chunk
+const LAYOUT_PERIOD = CHUNK_SIZE * 10; // 5,760px seamless repeating layout cell
+const WORLD_SPAN_CHUNKS = 1400; // 1400 chunks = 806,400px (10x larger & exact multiple of LAYOUT_PERIOD!)
+const WORLD_SPAN = WORLD_SPAN_CHUNKS * CHUNK_SIZE; // 806,400 x 806,400 seamless endless wrap-around world
+const WORLD_HALF = WORLD_SPAN / 2; // 403,200px in every direction, wrapping seamlessly top<->bottom & left<->right!
 
 const SEASON_PALETTES: Record<
   Season,
@@ -646,84 +649,53 @@ export class GameEngine {
   }
 
   private isPlayablePoint(x: number, y: number, margin = 0): boolean {
-    if (Math.abs(x) > WORLD_HALF - margin || Math.abs(y) > WORLD_HALF - margin) return false;
+    // Endless, boundary-free seamless map: every layout tiles periodically in all 4 directions (top/bottom/left/right connected!)
+    const P = LAYOUT_PERIOD; // 5,760px
+    const halfP = P / 2;
+    const lx = ((((x + halfP) % P) + P) % P) - halfP;
+    const ly = ((((y + halfP) % P) + P) % P) - halfP;
+
     switch (this.mapLayout) {
       case 'cross': {
-        // Giant Cross (十字型大道) + Grand Central Plaza
-        const armHalf = 1350 - margin;
-        return Math.abs(x) <= armHalf || Math.abs(y) <= armHalf || Math.hypot(x, y) <= 2300 - margin;
+        // Endless Giant Cross Boulevards + Grand Central Plazas repeating seamlessly up/down/left/right
+        const armHalf = 1480 - margin;
+        return Math.abs(lx) <= armHalf || Math.abs(ly) <= armHalf || Math.hypot(lx, ly) <= 2350 - margin;
       }
       case 'corridor': {
-        // Giant Horizontal Corridor (長條型峽谷) with periodic widened battle halls every 3600px
-        const mod = (((x % 3600) + 5400) % 3600) - 1800;
-        const halfH = Math.abs(mod) < 780 ? 1780 : 1080;
-        return Math.abs(y) <= halfH - margin;
+        // Endless Wide Grand Corridors linked horizontally AND vertically with battle halls (no dead ends!)
+        const halfH = Math.abs(lx) < 920 ? 1850 : 1220;
+        const vertBridge = Math.abs(lx) <= 1020 - margin;
+        return Math.abs(ly) <= halfH - margin || vertBridge;
       }
       case 'x_shape': {
-        // Giant Diagonal X-Crossroads (X 型交叉古道) + Central Sanctuary
-        const d1 = Math.abs(x - y) * Math.SQRT1_2;
-        const d2 = Math.abs(x + y) * Math.SQRT1_2;
-        const armHalf = 1300 - margin;
-        return d1 <= armHalf || d2 <= armHalf || Math.hypot(x, y) <= 2300 - margin;
+        // Endless Seamless Diagonal X-Crossroads tiling top/bottom/left/right
+        const d1 = Math.abs(lx - ly) * Math.SQRT1_2;
+        const d2 = Math.abs(lx + ly) * Math.SQRT1_2;
+        const armHalf = 1380 - margin;
+        return d1 <= armHalf || d2 <= armHalf || Math.hypot(lx, ly) <= 2200 - margin;
       }
       case 'grid': {
-        // Repeating Citadel Avenues (井字型堡壘街區) every 4800px
-        const gx = Math.abs((((x + 2400) % 4800) + 4800) % 4800 - 2400);
-        const gy = Math.abs((((y + 2400) % 4800) + 4800) % 4800 - 2400);
-        const armHalf = 1220 - margin;
-        return gx <= armHalf || gy <= armHalf;
+        // Endless Citadel Avenues repeating seamlessly every 5,760px
+        const armHalf = 1380 - margin;
+        return Math.abs(lx) <= armHalf || Math.abs(ly) <= armHalf;
       }
       case 'ring': {
-        // Concentric Grand Ring Sanctuaries (巨環型聖域) + 4 Cardinal Bridges
-        const r = Math.hypot(x, y);
-        if (r <= 2100 - margin) return true;
-        if (Math.abs(x) <= 880 - margin || Math.abs(y) <= 880 - margin) return true;
-        const ringBand = Math.abs((r % 4400) - 2200);
-        return ringBand <= 960 - margin;
+        // Endless Grand Ring Sanctuaries linked by 4 cardinal bridges in every repeating cell
+        const r = Math.hypot(lx, ly);
+        if (r <= 1900 - margin) return true;
+        if (Math.abs(lx) <= 960 - margin || Math.abs(ly) <= 960 - margin) return true;
+        return Math.abs(r - 2450) <= 780 - margin;
       }
     }
   }
 
   private pickRandomPlayableSpawn(): { x: number; y: number } {
-    for (let attempt = 0; attempt < 60; attempt++) {
-      let x = 0;
-      let y = 0;
-      if (this.mapLayout === 'cross') {
-        if (Math.random() < 0.5) {
-          x = (Math.random() * 2 - 1) * 24000;
-          y = (Math.random() * 2 - 1) * 900;
-        } else {
-          x = (Math.random() * 2 - 1) * 900;
-          y = (Math.random() * 2 - 1) * 24000;
-        }
-      } else if (this.mapLayout === 'corridor') {
-        x = (Math.random() * 2 - 1) * 26000;
-        y = (Math.random() * 2 - 1) * 700;
-      } else if (this.mapLayout === 'x_shape') {
-        const along = (Math.random() * 2 - 1) * 22000;
-        const perp = (Math.random() * 2 - 1) * 850;
-        const sign = Math.random() < 0.5 ? 1 : -1;
-        x = (along + perp) * Math.SQRT1_2;
-        y = (sign * along - perp) * Math.SQRT1_2;
-      } else if (this.mapLayout === 'ring') {
-        const ringIdx = Math.floor(Math.random() * 5);
-        const r = ringIdx === 0 ? Math.random() * 1400 : ringIdx * 4400 + 2200 + (Math.random() * 2 - 1) * 550;
-        const a = Math.random() * Math.PI * 2;
-        x = Math.cos(a) * r;
-        y = Math.sin(a) * r;
-      } else {
-        const cellX = (Math.floor(Math.random() * 9) - 4) * 4800;
-        const cellY = (Math.floor(Math.random() * 9) - 4) * 4800;
-        if (Math.random() < 0.5) {
-          x = cellX + (Math.random() * 2 - 1) * 850;
-          y = (Math.random() * 2 - 1) * 22000;
-        } else {
-          x = (Math.random() * 2 - 1) * 22000;
-          y = cellY + (Math.random() * 2 - 1) * 850;
-        }
-      }
-      x = Math.round(x);
-      y = Math.round(y);
+    for (let attempt = 0; attempt < 80; attempt++) {
+      // Spawn anywhere across the 10x expanded 806,400 x 806,400 endless world!
+      const cellX = (Math.floor(Math.random() * 81) - 40) * LAYOUT_PERIOD;
+      const cellY = (Math.floor(Math.random() * 81) - 40) * LAYOUT_PERIOD;
+      const x = Math.round(cellX + (Math.random() * 2 - 1) * 1400);
+      const y = Math.round(cellY + (Math.random() * 2 - 1) * 1400);
       if (this.isPlayablePoint(x, y, 120)) return { x, y };
     }
     return { x: 0, y: 0 };
@@ -748,15 +720,18 @@ export class GameEngine {
     return null;
   }
 
-  // Smooth randomized 4-season biome field across every corner of the 24,000 x 24,000 map
+  // Smooth randomized 4-season biome field mathematically periodic across WORLD_SPAN (zero wrap seam!)
   private getSeasonAt(wx: number, wy: number): Season {
     const s1 = (this.worldSeed % 997) * 0.017;
     const s2 = ((this.worldSeed * 7) % 991) * 0.013;
+    const fA = (Math.PI * 2 * 70) / WORLD_SPAN;
+    const fB = (Math.PI * 2 * 41) / WORLD_SPAN;
+    const fC = (Math.PI * 2 * 36) / WORLD_SPAN;
     const v =
-      Math.sin(wx * 0.00055 + s1) * 0.55 +
-      Math.cos(wy * 0.00055 + s2) * 0.55 +
-      Math.sin((wx + wy) * 0.00032 - s1) * 0.45 +
-      Math.cos((wx - wy) * 0.00028 + s2) * 0.35;
+      Math.sin(wx * fA + s1) * 0.55 +
+      Math.cos(wy * fA + s2) * 0.55 +
+      Math.sin((wx + wy) * fB - s1) * 0.45 +
+      Math.cos((wx - wy) * fC + s2) * 0.35;
     if (v < -0.45) return 'winter';
     if (v < 0.05) return 'autumn';
     if (v < 0.52) return 'spring';
@@ -777,7 +752,10 @@ export class GameEngine {
       jumpPads: [],
       prismPillars: [],
     };
-    const rand = seededRandom(this.worldSeed ^ (cx * 73856093) ^ (cy * 19349663) ^ (this.stageId * 83492791));
+    // Wrap chunk seed modulo WORLD_SPAN_CHUNKS so top<->bottom and left<->right wrap seamlessly!
+    const wcx = ((cx % WORLD_SPAN_CHUNKS) + WORLD_SPAN_CHUNKS) % WORLD_SPAN_CHUNKS;
+    const wcy = ((cy % WORLD_SPAN_CHUNKS) + WORLD_SPAN_CHUNKS) % WORLD_SPAN_CHUNKS;
+    const rand = seededRandom(this.worldSeed ^ (wcx * 73856093) ^ (wcy * 19349663) ^ (this.stageId * 83492791));
     const baseX = cx * CHUNK_SIZE;
     const baseY = cy * CHUNK_SIZE;
     const centerSeason = this.getSeasonAt(baseX + CHUNK_SIZE / 2, baseY + CHUNK_SIZE / 2);
@@ -2021,6 +1999,7 @@ export class GameEngine {
     let mult = 1;
     if (this.hasPact('greed_king')) mult += 0.25;
     if (this.hasPact('chaos_swarm')) mult += 0.2;
+    if (this.hasCalamity('hyper_bullets')) mult += 0.25;
     return mult;
   }
 
@@ -2421,8 +2400,8 @@ export class GameEngine {
 
   private spawnTreasureGoblin() {
     const ang = Math.random() * Math.PI * 2;
-    const sx = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerX + Math.cos(ang) * 320));
-    const sy = Math.max(-WORLD_HALF + 80, Math.min(WORLD_HALF - 80, this.playerY + Math.sin(ang) * 320));
+    const sx = this.playerX + Math.cos(ang) * 320;
+    const sy = this.playerY + Math.sin(ang) * 320;
     const maxHp = Math.round((320 + this.level * 55) * (STAGES[this.stageId - 1]?.difficultyMult ?? 1));
     this.enemies.push({
       id: this.enemyIdCounter++,
@@ -2470,8 +2449,8 @@ export class GameEngine {
     // Spring Jump-Pad smooth invulnerable vault glide!
     if (this.playerDashTimer > 0) {
       this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
-      const nx = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + this.playerDashVx * dt));
-      const ny = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + this.playerDashVy * dt));
+      const nx = this.playerX + this.playerDashVx * dt;
+      const ny = this.playerY + this.playerDashVy * dt;
       if (this.isPlayablePoint(nx, ny, 20)) {
         const res = this.resolveObstacleCollision(nx, ny, 14);
         this.playerX = res.x;
@@ -2488,8 +2467,8 @@ export class GameEngine {
         else if (align < -0.35) windMult = 0.92;
       }
       const spd = this.getMoveSpeed() * terrainMult * windMult;
-      const candX = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + dx * spd * dt));
-      const candY = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + dy * spd * dt));
+      const candX = this.playerX + dx * spd * dt;
+      const candY = this.playerY + dy * spd * dt;
       let nextX = this.playerX;
       let nextY = this.playerY;
       if (this.isPlayablePoint(candX, candY, 24)) {
@@ -2517,6 +2496,88 @@ export class GameEngine {
       if (d > maxR && d > 1) {
         this.playerX = this.bossArena.cx + ((this.playerX - this.bossArena.cx) / d) * maxR;
         this.playerY = this.bossArena.cy + ((this.playerY - this.bossArena.cy) / d) * maxR;
+      }
+    }
+
+    // Seamless toroidal wrap: crossing ±WORLD_HALF connects left<->right & top<->bottom with zero seam!
+    this.wrapWorldIfNeeded();
+  }
+
+  private wrapWorldIfNeeded() {
+    let shiftX = 0;
+    let shiftY = 0;
+    if (this.playerX > WORLD_HALF) shiftX = -WORLD_SPAN;
+    else if (this.playerX < -WORLD_HALF) shiftX = WORLD_SPAN;
+    if (this.playerY > WORLD_HALF) shiftY = -WORLD_SPAN;
+    else if (this.playerY < -WORLD_HALF) shiftY = WORLD_SPAN;
+    if (shiftX === 0 && shiftY === 0) return;
+
+    this.playerX += shiftX;
+    this.playerY += shiftY;
+    this.partnerX += shiftX;
+    this.partnerY += shiftY;
+    this.spawnSafeX += shiftX;
+    this.spawnSafeY += shiftY;
+    for (const e of this.enemies) {
+      e.x += shiftX;
+      e.y += shiftY;
+    }
+    for (const p of this.projectiles) {
+      p.x += shiftX;
+      p.y += shiftY;
+      if (p.endX !== undefined) p.endX += shiftX;
+      if (p.endY !== undefined) p.endY += shiftY;
+      if (p.targetX !== undefined) p.targetX += shiftX;
+      if (p.targetY !== undefined) p.targetY += shiftY;
+    }
+    for (const z of this.groundZones) {
+      z.x += shiftX;
+      z.y += shiftY;
+    }
+    for (const pk of this.pickups) {
+      pk.x += shiftX;
+      pk.y += shiftY;
+    }
+    for (const pt of this.particles) {
+      pt.x += shiftX;
+      pt.y += shiftY;
+    }
+    for (const t of this.texts) {
+      t.x += shiftX;
+      t.y += shiftY;
+    }
+    for (const sw of this.shockwaves) {
+      sw.x += shiftX;
+      sw.y += shiftY;
+    }
+    for (const s of this.impactSlashes) {
+      s.x += shiftX;
+      s.y += shiftY;
+    }
+    for (const b of this.deathBombs) {
+      b.x += shiftX;
+      b.y += shiftY;
+    }
+    if (this.bossArena) {
+      this.bossArena.cx += shiftX;
+      this.bossArena.cy += shiftY;
+      for (const pl of this.bossArena.pillars) {
+        pl.x += shiftX;
+        pl.y += shiftY;
+      }
+    }
+    if (this.activeMapEvent) {
+      this.activeMapEvent.x += shiftX;
+      this.activeMapEvent.y += shiftY;
+    }
+    if (this.activeWeather) {
+      for (const v of this.activeWeather.vortexes) {
+        v.x += shiftX;
+        v.y += shiftY;
+      }
+      for (const cf of this.activeWeather.campfires) {
+        cf.x += shiftX;
+        cf.y += shiftY;
       }
     }
   }
@@ -4913,8 +4974,8 @@ export class GameEngine {
         for (let i = 0; i < perSide; i++) {
           if (this.enemies.length >= maxCap) break;
           const frac = perSide > 1 ? i / (perSide - 1) - 0.5 : 0;
-          const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + side * 370));
-          const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + frac * 480));
+          const sx = this.playerX + side * 370;
+          const sy = this.playerY + frac * 480;
           if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
           const isLeader = i === Math.floor(perSide / 2);
           this.spawnSingleEnemy(kind, sx, sy, wave, isLeader, { hpMult: 1.3, speedMult: 0.94 });
@@ -4935,8 +4996,8 @@ export class GameEngine {
           if (this.enemies.length >= maxCap) break;
           const jitterX = (Math.random() - 0.5) * 65;
           const jitterY = (Math.random() - 0.5) * 65;
-          const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + cx + jitterX));
-          const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + cy + jitterY));
+          const sx = this.playerX + cx + jitterX;
+          const sy = this.playerY + cy + jitterY;
           if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
           const fastKind: EnemyKind = wave >= 3 ? 'enderman' : 'spider';
           this.spawnSingleEnemy(fastKind, sx, sy, wave, i === 0, { hpMult: 0.72, speedMult: 1.52 });
@@ -4949,8 +5010,8 @@ export class GameEngine {
       for (let i = 0; i < count; i++) {
         if (this.enemies.length >= maxCap) break;
         const ang = (Math.PI * 2 * i) / count;
-        const sx = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerX + Math.cos(ang) * radius));
-        const sy = Math.max(-WORLD_HALF + 40, Math.min(WORLD_HALF - 40, this.playerY + Math.sin(ang) * radius));
+        const sx = this.playerX + Math.cos(ang) * radius;
+        const sy = this.playerY + Math.sin(ang) * radius;
         if (!this.isPlayablePoint(sx, sy, 26) || this.pointHitsObstacle(sx, sy, 18)) continue;
         const isRingElite = i === 0 || i === Math.floor(count / 2);
         this.spawnSingleEnemy(kind, sx, sy, wave, isRingElite);
@@ -5366,42 +5427,24 @@ export class GameEngine {
         e.walkPhase += dt * (e.isDino ? 8 : 7);
       }
 
-      const fireRateMult = this.hasCalamity('hyper_bullets') ? 1.4 : 1;
+      const skillCdMult = this.hasCalamity('hyper_bullets') ? 1.4 : 1;
 
-      // Final Mega-Boss Dinosaur Skills (Dragon-Breath Barrage + T-Rex Charge!)
+      // Final Mega-Boss Dinosaur Skills (Pure Melee Stomp Surge + T-Rex Charge Lunge!)
       if (e.isDino && !isFrozen && dist < 880) {
         const tier = e.dinoTier ?? 1;
-        e.bossSkillTimer = (e.bossSkillTimer ?? 3.2) - dt * fireRateMult;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 3.2) - dt * skillCdMult;
         if (e.bossSkillTimer <= 0) {
           e.bossSkillTimer = Math.max(2.2, 3.6 - (tier - 1) * 0.25);
           this.triggerDinoBossSkill(e, dx, dy, dist);
         }
       }
 
-      // Challenging Mini-Boss Special Skills (Bullet-Hell Rings, Dash Lunge, Guard Summons!)
+      // Challenging Mini-Boss Special Skills (Pure Melee Lunges, Heavy Slams & Guard Summons!)
       if (e.isMiniBoss && !isFrozen && dist < 760) {
-        e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt * fireRateMult;
+        e.bossSkillTimer = (e.bossSkillTimer ?? 2.1) - dt * skillCdMult;
         if (e.bossSkillTimer <= 0) {
           e.bossSkillTimer = 2.1;
           this.triggerMiniBossSkill(e, dx, dy, dist);
-        }
-      }
-
-      if (!isFrozen && !e.isDino && dist < 480) {
-        if (
-          e.kind === 'skeleton' ||
-          e.kind === 'witch' ||
-          e.kind === 'blaze' ||
-          e.kind === 'ghast' ||
-          e.kind === 'shulker' ||
-          e.kind === 'warden'
-        ) {
-          e.shootTimer -= dt * fireRateMult;
-          if (e.shootTimer <= 0) {
-            this.fireEnemyBullets(e, Math.atan2(dy, dx));
-            e.shootTimer =
-              e.kind === 'shulker' ? 2.0 : e.kind === 'warden' ? 2.1 : e.kind === 'witch' ? 2.3 : 2.6;
-          }
         }
       }
 
@@ -5430,27 +5473,14 @@ export class GameEngine {
   }
 
   private triggerDinoBossSkill(e: Enemy, dx: number, dy: number, dist: number) {
-    const tier = e.dinoTier ?? 1;
     e.bossSkillCount = (e.bossSkillCount ?? 0) + 1;
     const aim = Math.atan2(dy, dx);
 
     if (e.bossSkillCount % 2 === 1) {
-      // Skill 1: Ancient Dragon-Breath Ring (deals -2 HP per hit!)
-      const count = Math.min(20, 12 + tier * 2);
-      const spd = 265 + tier * 18;
-      for (let i = 0; i < count; i++) {
-        const a = aim + (Math.PI * 2 * i) / count;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          radius: 10,
-          color: '#ef4444',
-          life: 3.4,
-          damage: 2,
-        });
-      }
+      // Skill 1: Ancient Stomp Surge (pure melee forward lunge + ground shockwave)
+      const lunge = Math.min(115, Math.max(0, dist - 70));
+      e.x += Math.cos(aim) * lunge;
+      e.y += Math.sin(aim) * lunge;
       this.shockwaves.push({
         x: e.x,
         y: e.y,
@@ -5460,80 +5490,68 @@ export class GameEngine {
         life: 0.48,
         maxLife: 0.48,
       });
-      this.addFloatingText(e.x, e.y - e.radius - 16, '🔥 遠古龍息！', '#f87171', 15);
+      this.spawnBurst(e.x, e.y, '#ef4444', 16);
+      this.addFloatingText(e.x, e.y - e.radius - 16, '🦖 遠古重踏衝擊！', '#f87171', 15);
     } else {
-      // Skill 2: T-Rex Heavy Charge Lunge + 8-way ember burst (deals -2 HP per ember!)
-      const lunge = Math.min(145, Math.max(0, dist - 75));
+      // Skill 2: T-Rex Heavy Charge Lunge (pure melee high-speed lunge!)
+      const lunge = Math.min(165, Math.max(0, dist - 65));
       e.x += Math.cos(aim) * lunge;
       e.y += Math.sin(aim) * lunge;
-      for (let i = 0; i < 8; i++) {
-        const a = aim + (Math.PI * 2 * i) / 8;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * (240 + tier * 15),
-          vy: Math.sin(a) * (240 + tier * 15),
-          radius: 9,
-          color: '#fb923c',
-          life: 2.8,
-          damage: 2,
-        });
-      }
-      this.spawnBurst(e.x, e.y, '#ef4444', 18);
-      this.addFloatingText(e.x, e.y - e.radius - 16, '💨 霸王衝鋒！', '#fde047', 15);
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 18,
+        maxRadius: 185,
+        color: '#fb923c',
+        life: 0.42,
+        maxLife: 0.42,
+      });
+      this.spawnBurst(e.x, e.y, '#fb923c', 20);
+      this.addFloatingText(e.x, e.y - e.radius - 16, '💨 霸王重踏衝鋒！', '#fde047', 15);
     }
+    soundEngine.playExplosion();
   }
 
   private triggerMiniBossSkill(e: Enemy, dx: number, dy: number, dist: number) {
     e.bossSkillCount = (e.bossSkillCount ?? 0) + 1;
-    const aim = Math.atan2(dy, dx);
+    const safeDist = Math.max(1, dist);
+    const dirX = dx / safeDist;
+    const dirY = dy / safeDist;
     const spinOffset = e.bossSkillCount * 0.35;
 
     if (e.kind === 'creeper') {
-      // Giant Creeper King: 12-way explosive bullet ring + aggressive lunge
-      const count = 12;
-      for (let i = 0; i < count; i++) {
-        const a = spinOffset + (Math.PI * 2 * i) / count;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * 210,
-          vy: Math.sin(a) * 210,
-          radius: 7,
-          color: '#4ade80',
-          life: 3.4,
-        });
-      }
-      const lunge = Math.min(115, dist * 0.45);
-      const res = this.resolveObstacleCollision(e.x + (dx / dist) * lunge, e.y + (dy / dist) * lunge, e.radius);
+      // Giant Creeper King: Aggressive melee pounce lunge + green shockwave
+      const lunge = Math.min(130, dist * 0.5);
+      const res = this.resolveObstacleCollision(e.x + dirX * lunge, e.y + dirY * lunge, e.radius);
       e.x = res.x;
       e.y = res.y;
       this.shockwaves.push({
         x: e.x,
         y: e.y,
         radius: 16,
-        maxRadius: 150,
+        maxRadius: 165,
         color: '#4ade80',
         life: 0.4,
         maxLife: 0.4,
       });
-      this.addFloatingText(e.x, e.y - 44, '💥 苦力怕衝擊環！', '#86efac', 14);
+      this.spawnBurst(e.x, e.y, '#4ade80', 14);
+      this.addFloatingText(e.x, e.y - 44, '💥 苦力怕猛撲！', '#86efac', 14);
     } else if (e.kind === 'witch') {
-      // Shadow Witch Lord: 10-way purple barrage + summon 4 guard minions every other cast
-      const count = 10;
-      for (let i = 0; i < count; i++) {
-        const a = aim + spinOffset + (Math.PI * 2 * i) / count;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * 195,
-          vy: Math.sin(a) * 195,
-          radius: 7,
-          color: '#c084fc',
-          life: 3.6,
-        });
-      }
-      if (e.bossSkillCount % 2 === 0 && this.enemies.length < 180) {
+      // Shadow Witch Lord: Shadow blink lunge + summon 4 melee guard minions
+      const lunge = Math.min(105, dist * 0.4);
+      const res = this.resolveObstacleCollision(e.x + dirX * lunge, e.y + dirY * lunge, e.radius);
+      e.x = res.x;
+      e.y = res.y;
+      this.shockwaves.push({
+        x: e.x,
+        y: e.y,
+        radius: 16,
+        maxRadius: 160,
+        color: '#c084fc',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+      if (this.enemies.length < 180) {
         for (let m = 0; m < 4; m++) {
           const ma = (Math.PI / 2) * m + spinOffset;
           this.spawnSingleEnemy(
@@ -5546,23 +5564,14 @@ export class GameEngine {
         }
         this.addFloatingText(e.x, e.y - 44, '🧙 召喚暗影護衛！', '#e879f9', 14);
       } else {
-        this.addFloatingText(e.x, e.y - 44, '🔮 劇毒螺旋彈幕！', '#c084fc', 14);
+        this.addFloatingText(e.x, e.y - 44, '🔮 暗影疾襲！', '#c084fc', 14);
       }
     } else if (e.kind === 'golem') {
-      // Ancient Iron Golem General: 14-way heavy stone shockwave ring + slam wave
-      const count = 14;
-      for (let i = 0; i < count; i++) {
-        const a = spinOffset + (Math.PI * 2 * i) / count;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * 185,
-          vy: Math.sin(a) * 185,
-          radius: 8,
-          color: '#fb923c',
-          life: 3.8,
-        });
-      }
+      // Ancient Iron Golem General: Heavy titan charge lunge + ground slam wave
+      const lunge = Math.min(125, dist * 0.45);
+      const res = this.resolveObstacleCollision(e.x + dirX * lunge, e.y + dirY * lunge, e.radius);
+      e.x = res.x;
+      e.y = res.y;
       this.shockwaves.push({
         x: e.x,
         y: e.y,
@@ -5572,24 +5581,12 @@ export class GameEngine {
         life: 0.45,
         maxLife: 0.45,
       });
-      this.addFloatingText(e.x, e.y - 44, '🔨 泰坦裂地重擊！', '#fed7aa', 14);
+      this.spawnBurst(e.x, e.y, '#fb923c', 16);
+      this.addFloatingText(e.x, e.y - 44, '🔨 泰坦衝撞重踏！', '#fed7aa', 14);
     } else {
-      // Abyss Warden Overlord: 16-way sonic barrage + rapid dash toward player
-      const count = 16;
-      for (let i = 0; i < count; i++) {
-        const a = aim + spinOffset + (Math.PI * 2 * i) / count;
-        this.enemyBullets.push({
-          x: e.x,
-          y: e.y,
-          vx: Math.cos(a) * 235,
-          vy: Math.sin(a) * 235,
-          radius: 7,
-          color: '#22d3ee',
-          life: 3.5,
-        });
-      }
-      const lunge = Math.min(145, dist * 0.5);
-      const res = this.resolveObstacleCollision(e.x + (dx / dist) * lunge, e.y + (dy / dist) * lunge, e.radius);
+      // Abyss Warden Overlord: Rapid abyssal melee blitz dash toward player
+      const lunge = Math.min(165, dist * 0.55);
+      const res = this.resolveObstacleCollision(e.x + dirX * lunge, e.y + dirY * lunge, e.radius);
       e.x = res.x;
       e.y = res.y;
       this.shockwaves.push({
@@ -5601,62 +5598,10 @@ export class GameEngine {
         life: 0.45,
         maxLife: 0.45,
       });
+      this.spawnBurst(e.x, e.y, '#22d3ee', 16);
       this.addFloatingText(e.x, e.y - 44, '⚡ 深淵音爆突襲！', '#67e8f9', 15);
     }
     soundEngine.playExplosion();
-  }
-
-  private fireEnemyBullets(e: Enemy, aimAngle: number) {
-    if (this.enemyBullets.length > 260) return;
-    if (e.kind === 'skeleton') {
-      this.enemyBullets.push({
-        x: e.x, y: e.y,
-        vx: Math.cos(aimAngle) * 215, vy: Math.sin(aimAngle) * 215,
-        radius: 5, color: '#f8fafc', life: 3.2,
-      });
-    } else if (e.kind === 'witch') {
-      for (let i = 0; i < 4; i++) {
-        const a = aimAngle + (Math.PI / 2) * i;
-        this.enemyBullets.push({
-          x: e.x, y: e.y,
-          vx: Math.cos(a) * 185, vy: Math.sin(a) * 185,
-          radius: 6, color: '#a855f7', life: 3.0,
-        });
-      }
-    } else if (e.kind === 'blaze') {
-      for (let i = -1; i <= 1; i++) {
-        const a = aimAngle + i * 0.24;
-        this.enemyBullets.push({
-          x: e.x, y: e.y,
-          vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
-          radius: 6, color: '#fb923c', life: 3.2,
-        });
-      }
-    } else if (e.kind === 'ghast') {
-      this.enemyBullets.push({
-        x: e.x, y: e.y,
-        vx: Math.cos(aimAngle) * 180, vy: Math.sin(aimAngle) * 180,
-        radius: 9, color: '#f43f5e', life: 3.8,
-      });
-    } else if (e.kind === 'shulker') {
-      for (let i = 0; i < 6; i++) {
-        const a = aimAngle + (Math.PI * 2 * i) / 6;
-        this.enemyBullets.push({
-          x: e.x, y: e.y,
-          vx: Math.cos(a) * 165, vy: Math.sin(a) * 165,
-          radius: 6, color: '#e879f9', life: 3.5,
-        });
-      }
-    } else if (e.kind === 'warden') {
-      for (let i = -1; i <= 1; i++) {
-        const a = aimAngle + i * 0.14;
-        this.enemyBullets.push({
-          x: e.x, y: e.y,
-          vx: Math.cos(a) * 260, vy: Math.sin(a) * 260,
-          radius: 7, color: '#22d3ee', life: 3.0,
-        });
-      }
-    }
   }
 
   private updateEnemyBullets(dt: number) {
