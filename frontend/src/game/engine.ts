@@ -228,6 +228,8 @@ interface PlayerProjectile {
   endY?: number;
   targetX?: number;
   targetY?: number;
+  elementTag?: 'fire' | 'ice' | 'thunder' | 'blast' | 'poison';
+  prismSplitUsed?: boolean;
 }
 
 interface ImpactSlash {
@@ -340,11 +342,55 @@ interface TntBarrelNode {
   y: number;
 }
 
+interface InteractiveNode {
+  uid: string;
+  x: number;
+  y: number;
+}
+
+interface WeatherEvent {
+  season: Season;
+  timer: number;
+  maxDuration: number;
+  windDirX: number;
+  windDirY: number;
+  stormStrikeTimer: number;
+  vortexes: { x: number; y: number; radius: number }[];
+  campfires: { x: number; y: number; healTick: number }[];
+}
+
+interface MapDynamicEvent {
+  uid: string;
+  kind: 'capture_ring' | 'challenge_obelisk' | 'merchant_camp';
+  x: number;
+  y: number;
+  radius: number;
+  timeLeft: number;
+  maxTime: number;
+  progress: number;
+  targetProgress: number;
+  active: boolean;
+  spawnedWave?: boolean;
+  purchased?: boolean;
+}
+
+interface BossArena {
+  cx: number;
+  cy: number;
+  radius: number;
+  pillars: { x: number; y: number; w: number; h: number }[];
+  color: string;
+  isDino: boolean;
+}
+
 interface WorldChunk {
   obstacles: Obstacle[];
   patches: TerrainPatch[];
   props: WorldProp[];
   barrels: TntBarrelNode[];
+  crates: InteractiveNode[];
+  jumpPads: InteractiveNode[];
+  prismPillars: InteractiveNode[];
   secret?: HiddenSecretNode;
   altar?: { uid: string; x: number; y: number };
 }
@@ -507,6 +553,20 @@ export class GameEngine {
   private spawnTimer = 0.2;
   private ringSpawnTimer = 26;
   private mapLayout: MapLayoutId = 'cross';
+  // 1/2/3/5/7 Interactive Map Systems
+  private brokenCrates = new Set<string>();
+  private jumpPadCooldowns = new Map<string, number>();
+  private playerDashVx = 0;
+  private playerDashVy = 0;
+  private playerDashTimer = 0;
+  private terrainReactionCd = 0;
+  private weatherCooldown = 48;
+  private activeWeather: WeatherEvent | null = null;
+  private mapEventCooldown = 35;
+  private activeMapEvent: MapDynamicEvent | null = null;
+  private merchantAtkBonus = 0;
+  private nearCampfireBuff = false;
+  private bossArena: BossArena | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -684,7 +744,15 @@ export class GameEngine {
     const cached = this.chunkCache.get(key);
     if (cached) return cached;
 
-    const chunk: WorldChunk = { obstacles: [], patches: [], props: [], barrels: [] };
+    const chunk: WorldChunk = {
+      obstacles: [],
+      patches: [],
+      props: [],
+      barrels: [],
+      crates: [],
+      jumpPads: [],
+      prismPillars: [],
+    };
     const rand = seededRandom(this.worldSeed ^ (cx * 73856093) ^ (cy * 19349663) ^ (this.stageId * 83492791));
     const baseX = cx * CHUNK_SIZE;
     const baseY = cy * CHUNK_SIZE;
@@ -856,6 +924,46 @@ export class GameEngine {
       }
     }
 
+    // 2.9 Breakable Treasure Crates / Pots (1-2 per chunk: smash for gold, heal, XP, or mini-magnet!)
+    if (rand() < 0.52) {
+      const cCount = rand() < 0.45 ? 2 : 1;
+      for (let ci = 0; ci < cCount; ci++) {
+        const rx = baseX + 64 + rand() * (CHUNK_SIZE - 128);
+        const ry = baseY + 64 + rand() * (CHUNK_SIZE - 128);
+        const hitsObs = chunk.obstacles.some(
+          (o) => rx >= o.x - 22 && rx <= o.x + o.w + 22 && ry >= o.y - 22 && ry <= o.y + o.h + 22
+        );
+        if (!hitsObs && this.isPlayablePoint(rx, ry, 40)) {
+          chunk.crates.push({ uid: `crate_${cx}_${cy}_${ci}`, x: rx, y: ry });
+        }
+      }
+    }
+
+    // 2.95 Spring Jump Pads (~28% chance per chunk: step on to vault over monster swarms!)
+    if (rand() < 0.28) {
+      const jx = baseX + 90 + rand() * (CHUNK_SIZE - 180);
+      const jy = baseY + 90 + rand() * (CHUNK_SIZE - 180);
+      const hitsObs = chunk.obstacles.some(
+        (o) => jx >= o.x - 28 && jx <= o.x + o.w + 28 && jy >= o.y - 28 && jy <= o.y + o.h + 28
+      );
+      if (!hitsObs && this.isPlayablePoint(jx, jy, 48)) {
+        chunk.jumpPads.push({ uid: `jump_${cx}_${cy}`, x: jx, y: jy });
+      }
+    }
+
+    // 2.98 Prism Crystal Refraction Pillars (~26% chance per chunk: splits projectiles into 2!)
+    if (rand() < 0.26) {
+      const px = baseX + 96 + rand() * (CHUNK_SIZE - 192);
+      const py = baseY + 96 + rand() * (CHUNK_SIZE - 192);
+      const farFromSpawn = Math.hypot(px - this.spawnSafeX, py - this.spawnSafeY) > 220;
+      const hitsObs = chunk.obstacles.some(
+        (o) => px >= o.x - 32 && px <= o.x + o.w + 32 && py >= o.y - 32 && py <= o.y + o.h + 32
+      );
+      if (farFromSpawn && !hitsObs && this.isPlayablePoint(px, py, 50)) {
+        chunk.prismPillars.push({ uid: `prism_${cx}_${cy}`, x: px, y: py });
+      }
+    }
+
     // 3. Hidden Map Secret Shrine (~14% chance per chunk, away from spawn & obstacles!)
     if (rand() < 0.14) {
       const sx = baseX + 90 + rand() * (CHUNK_SIZE - 180);
@@ -940,10 +1048,36 @@ export class GameEngine {
         }
       }
     }
+    if (this.bossArena) {
+      for (const o of this.bossArena.pillars) {
+        const closestX = Math.max(o.x, Math.min(rx, o.x + o.w));
+        const closestY = Math.max(o.y, Math.min(ry, o.y + o.h));
+        const dx = rx - closestX;
+        const dy = ry - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq);
+          if (dist > 0.001) {
+            const push = radius - dist;
+            rx += (dx / dist) * push;
+            ry += (dy / dist) * push;
+          } else {
+            rx += radius;
+          }
+        }
+      }
+    }
     return { x: rx, y: ry };
   }
 
   private pointHitsObstacle(x: number, y: number, pad = 0): boolean {
+    if (this.bossArena) {
+      for (const o of this.bossArena.pillars) {
+        if (x >= o.x - pad && x <= o.x + o.w + pad && y >= o.y - pad && y <= o.y + o.h + pad) {
+          return true;
+        }
+      }
+    }
     const cx = Math.floor(x / CHUNK_SIZE);
     const cy = Math.floor(y / CHUNK_SIZE);
     for (let dy = -1; dy <= 1; dy++) {
@@ -1842,6 +1976,7 @@ export class GameEngine {
     let mult = this.synergy.id === 'uncles_party' ? 1.2 : 1;
     if (this.getElementTier('blast') >= 2) mult *= 1.25;
     if (this.hasPact('chaos_swarm')) mult *= 1.4;
+    if (this.activeWeather?.season === 'spring') mult *= 1.18;
     return mult;
   }
 
@@ -1854,10 +1989,11 @@ export class GameEngine {
 
   private getAttackMult(): number {
     const baseAtk = (CHARACTERS[this.characterId]?.baseAttackPct ?? 100) / 100;
-    let mult = baseAtk + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus;
+    let mult = baseAtk + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus + this.merchantAtkBonus;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       mult += 0.1;
     }
+    if (this.nearCampfireBuff) mult += 0.25;
     if (this.partnerId === 'uncle_lanzai') mult += 0.05;
     if (this.synergy.id === 'uncle_nephew') mult += 0.08;
     // Element Set Bonus: 🔥 Fire(2) -> +15% all weapon damage
@@ -1882,6 +2018,7 @@ export class GameEngine {
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       charMult += 0.1;
     }
+    if (this.nearCampfireBuff && this.characterId === 'uncle_ashe') charMult += 0.1;
     if (this.partnerId === 'uncle_jianda') charMult += 0.05;
     if (this.synergy.id === 'uncle_nephew') charMult += 0.08;
     return 225 * (1 + Math.min(15, this.upgrades.move_speed || 0) * 0.01) * charMult;
@@ -2194,6 +2331,7 @@ export class GameEngine {
     }
 
     this.updatePlayer(dt);
+    this.updateInteractiveMapSystems(dt);
     this.updateHiddenSecrets(dt);
     this.updateCharacterPassive(dt);
     this.updatePartner(dt);
@@ -2216,6 +2354,9 @@ export class GameEngine {
     // Switch to Epic Boss Battle BGM whenever a Mini-Boss or Dinosaur is active!
     const hasBossAlive = this.enemies.some((e) => e.isMiniBoss || e.isDino);
     soundEngine.setBossBgm(hasBossAlive);
+    if (!hasBossAlive && this.bossArena) {
+      this.shatterBossArena();
+    }
     this.updatePickups(dt);
     this.updateEffects(dt);
   }
@@ -2282,9 +2423,27 @@ export class GameEngine {
       dy = this.joyDy;
     }
 
-    if (dx !== 0 || dy !== 0) {
+    // Spring Jump-Pad smooth invulnerable vault glide!
+    if (this.playerDashTimer > 0) {
+      this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
+      const nx = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + this.playerDashVx * dt));
+      const ny = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + this.playerDashVy * dt));
+      if (this.isPlayablePoint(nx, ny, 20)) {
+        const res = this.resolveObstacleCollision(nx, ny, 14);
+        this.playerX = res.x;
+        this.playerY = res.y;
+      }
+      this.playerWalkPhase += dt * 16;
+    } else if (dx !== 0 || dy !== 0) {
       const terrainMult = this.getTerrainSpeedMult(this.playerX, this.playerY);
-      const spd = this.getMoveSpeed() * terrainMult;
+      // Spring Tailwind weather: +35% speed when moving with the petal breeze!
+      let windMult = 1;
+      if (this.activeWeather?.season === 'spring') {
+        const align = dx * this.activeWeather.windDirX + dy * this.activeWeather.windDirY;
+        if (align > 0.25) windMult = 1.35;
+        else if (align < -0.35) windMult = 0.92;
+      }
+      const spd = this.getMoveSpeed() * terrainMult * windMult;
       const candX = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerX + dx * spd * dt));
       const candY = Math.max(-WORLD_HALF + 32, Math.min(WORLD_HALF - 32, this.playerY + dy * spd * dt));
       let nextX = this.playerX;
@@ -2306,6 +2465,357 @@ export class GameEngine {
       this.playerMoveAngle = Math.atan2(dy, dx);
       this.playerWalkPhase += dt * 11;
     }
+
+    // Softly keep player inside active Boss Arena ring
+    if (this.bossArena) {
+      const d = Math.hypot(this.playerX - this.bossArena.cx, this.playerY - this.bossArena.cy);
+      const maxR = this.bossArena.radius - 18;
+      if (d > maxR && d > 1) {
+        this.playerX = this.bossArena.cx + ((this.playerX - this.bossArena.cx) / d) * maxR;
+        this.playerY = this.bossArena.cy + ((this.playerY - this.bossArena.cy) / d) * maxR;
+      }
+    }
+  }
+
+  // === Interactive Map Systems: Jump Pads (1), Seasonal Weather (3), Dynamic Map Events (5), Boss Arena (7) ===
+  private updateInteractiveMapSystems(dt: number) {
+    if (this.terrainReactionCd > 0) this.terrainReactionCd = Math.max(0, this.terrainReactionCd - dt);
+
+    // 1. Spring Jump Pads cooldowns & launch trigger
+    for (const [uid, cd] of this.jumpPadCooldowns.entries()) {
+      if (cd - dt <= 0) this.jumpPadCooldowns.delete(uid);
+      else this.jumpPadCooldowns.set(uid, cd - dt);
+    }
+    if (this.playerDashTimer <= 0) {
+      const chunks = this.getNearbyChunks(this.playerX, this.playerY);
+      for (const ch of chunks) {
+        for (const jp of ch.jumpPads) {
+          if (this.jumpPadCooldowns.has(jp.uid)) continue;
+          if (Math.hypot(this.playerX - jp.x, this.playerY - jp.y) <= 26) {
+            this.jumpPadCooldowns.set(jp.uid, 4.0);
+            const launchAng = this.playerMoveAngle;
+            this.playerDashVx = Math.cos(launchAng) * 620;
+            this.playerDashVy = Math.sin(launchAng) * 620;
+            this.playerDashTimer = 0.42;
+            this.hurtIFrames = Math.max(this.hurtIFrames, 0.55);
+            soundEngine.playSpringJump();
+            this.shockwaves.push({
+              x: jp.x,
+              y: jp.y,
+              radius: 10,
+              maxRadius: 95,
+              color: '#38bdf8',
+              life: 0.3,
+              maxLife: 0.3,
+            });
+            this.spawnBurst(jp.x, jp.y, '#7dd3fc', 12);
+            this.addFloatingText(jp.x, jp.y - 24, '🌀 彈簧跳板飛躍！', '#7dd3fc', 15);
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. Seasonal Dynamic Weather Events (every ~72s, lasts 22s, zero dizziness!)
+    this.nearCampfireBuff = false;
+    if (this.activeWeather) {
+      const w = this.activeWeather;
+      w.timer -= dt;
+      if (w.season === 'summer') {
+        // Summer Thunderstorm: periodic natural sky lightning strikes on monsters (+40% boosted!)
+        w.stormStrikeTimer -= dt;
+        if (w.stormStrikeTimer <= 0) {
+          w.stormStrikeTimer = 2.6;
+          const inView = this.enemies.filter(
+            (e) => Math.hypot(e.x - this.playerX, e.y - this.playerY) < 420
+          );
+          if (inView.length > 0) {
+            const target = inView[Math.floor(Math.random() * inView.length)];
+            const boltDmg = Math.round((48 + this.level * 8) * this.getAttackMult() * 1.4);
+            soundEngine.playLightning();
+            this.fireSkyLightning(target.x, target.y, boltDmg, '#38bdf8', '#fef08a', 85);
+          }
+        }
+      } else if (w.season === 'autumn') {
+        // Autumn Leaf Vortex: gently pulls nearby non-boss enemies toward vortex center for AOE harvest!
+        for (const v of w.vortexes) {
+          for (const e of this.enemies) {
+            if (e.isDino || e.isMiniBoss) continue;
+            const dx = v.x - e.x;
+            const dy = v.y - e.y;
+            const d = Math.hypot(dx, dy);
+            if (d > 14 && d < v.radius) {
+              const pull = (1 - d / v.radius) * 145 * dt;
+              e.x += (dx / d) * pull;
+              e.y += (dy / d) * pull;
+            }
+          }
+        }
+      } else if (w.season === 'winter') {
+        // Winter Warm Campfires: heal +1♥ every 4s & +25% attack while near warmth!
+        for (const cf of w.campfires) {
+          if (Math.hypot(this.playerX - cf.x, this.playerY - cf.y) <= 108) {
+            this.nearCampfireBuff = true;
+            cf.healTick -= dt;
+            if (cf.healTick <= 0) {
+              cf.healTick = 4.0;
+              if (this.hp < this.maxHp) {
+                this.hp = Math.min(this.maxHp, this.hp + 1);
+                soundEngine.playPickup();
+                this.addFloatingText(this.playerX, this.playerY - 30, '🔥 營火暖身 +1♥！', '#fdba74', 14);
+              }
+            }
+          }
+        }
+      }
+      if (w.timer <= 0) {
+        this.activeWeather = null;
+        this.nearCampfireBuff = false;
+        this.weatherCooldown = 68;
+      }
+    } else if (!this.dinoActive) {
+      this.weatherCooldown -= dt;
+      if (this.weatherCooldown <= 0) {
+        this.spawnSeasonalWeather();
+      }
+    }
+
+    // 5. Timed Dynamic Map Events (Capture Ring / Challenge Obelisk / Wandering Merchant)
+    if (this.activeMapEvent) {
+      const ev = this.activeMapEvent;
+      ev.timeLeft -= dt;
+      const dist = Math.hypot(this.playerX - ev.x, this.playerY - ev.y);
+      const inside = dist <= ev.radius;
+
+      if (ev.kind === 'capture_ring') {
+        if (inside) {
+          ev.active = true;
+          ev.progress += dt;
+          if (ev.progress >= ev.targetProgress) {
+            this.completeMapEvent(ev);
+            this.activeMapEvent = null;
+          }
+        }
+      } else if (ev.kind === 'challenge_obelisk') {
+        if (!ev.active && inside) {
+          ev.active = true;
+          ev.timeLeft = Math.max(ev.timeLeft, ev.targetProgress + 2);
+          soundEngine.playBossSpawn();
+          this.showBanner('⚔️ 狂暴挑戰碑啟動！撐過 12 秒菁英怪潮即可領取豐厚戰利品！', 3.5);
+          // Spawn 4 elites around the obelisk!
+          for (let i = 0; i < 4; i++) {
+            const a = (Math.PI * 2 * i) / 4 + Math.random() * 0.4;
+            const kind = this.pickEnemyKind(Math.min(5, this.currentWaveTier + 1));
+            this.spawnSingleEnemy(kind, ev.x + Math.cos(a) * 190, ev.y + Math.sin(a) * 190, this.currentWaveTier, true);
+          }
+        } else if (ev.active) {
+          ev.progress += dt;
+          if (ev.progress >= ev.targetProgress) {
+            this.completeMapEvent(ev);
+            this.activeMapEvent = null;
+          }
+        }
+      } else if (ev.kind === 'merchant_camp') {
+        const cost = 150;
+        if (inside && !ev.purchased) {
+          if (this.gold >= cost) {
+            ev.progress += dt;
+            if (ev.progress >= ev.targetProgress) {
+              this.gold -= cost;
+              ev.purchased = true;
+              this.merchantAtkBonus += 0.08;
+              this.hp = Math.min(this.maxHp, this.hp + 2);
+              soundEngine.playEventComplete();
+              this.spawnBurst(ev.x, ev.y, '#facc15', 18);
+              this.addFloatingText(this.playerX, this.playerY - 34, '🏕️ 神秘補給！+2♥ & 攻擊+8%！', '#fde047', 16);
+              this.showBanner('🏕️ 流浪商人交易成功！回復 2♥ 且本局全武器攻擊永久 +8%！', 3.8);
+              this.activeMapEvent = null;
+              this.emitHud();
+            }
+          } else {
+            ev.progress = 0;
+          }
+        } else {
+          ev.progress = Math.max(0, ev.progress - dt * 0.8);
+        }
+      }
+
+      if (this.activeMapEvent && this.activeMapEvent.timeLeft <= 0) {
+        this.activeMapEvent = null;
+        this.mapEventCooldown = 52;
+      }
+    } else if (!this.dinoActive) {
+      this.mapEventCooldown -= dt;
+      if (this.mapEventCooldown <= 0) {
+        this.spawnDynamicMapEvent();
+      }
+    }
+  }
+
+  private spawnSeasonalWeather() {
+    const season = this.getSeasonAt(this.playerX, this.playerY);
+    const windAng = Math.random() < 0.5 ? 0 : Math.PI;
+    const vortexes: { x: number; y: number; radius: number }[] = [];
+    const campfires: { x: number; y: number; healTick: number }[] = [];
+
+    if (season === 'autumn') {
+      for (let i = 0; i < 2; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = 140 + Math.random() * 110;
+        vortexes.push({ x: this.playerX + Math.cos(a) * d, y: this.playerY + Math.sin(a) * d, radius: 190 });
+      }
+    } else if (season === 'winter') {
+      for (let i = 0; i < 2; i++) {
+        const a = i * Math.PI + (Math.random() - 0.5) * 0.8;
+        const d = 125 + Math.random() * 80;
+        campfires.push({ x: this.playerX + Math.cos(a) * d, y: this.playerY + Math.sin(a) * d, healTick: 2.0 });
+      }
+    }
+
+    this.activeWeather = {
+      season,
+      timer: 22,
+      maxDuration: 22,
+      windDirX: Math.cos(windAng),
+      windDirY: Math.sin(windAng),
+      stormStrikeTimer: 1.5,
+      vortexes,
+      campfires,
+    };
+
+    const labels: Record<Season, string> = {
+      spring: '🌸 天候事件【花瓣順風】！順風移動 +35%、武器範圍 +18%！',
+      summer: '⛈️ 天候事件【盛夏雷陣雨】！雷電傷害 +40% 且天雷自動助陣！',
+      autumn: '🍂 天候事件【落葉旋風】！金色氣流自動聚怪，快用範圍技收割！',
+      winter: '🔥 天候事件【雪原暖營火】！靠近營火持續回血且攻擊力 +25%！',
+    };
+    this.showBanner(labels[season], 4.2);
+  }
+
+  private spawnDynamicMapEvent() {
+    const pt =
+      this.findNearbyPlayablePoint(this.playerX, this.playerY, 270, 440, 46) ??
+      { x: this.playerX + (this.playerFacingRight ? 300 : -300), y: this.playerY };
+    const kinds: MapDynamicEvent['kind'][] = ['capture_ring', 'challenge_obelisk', 'merchant_camp'];
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    this.activeMapEvent = {
+      uid: nextUid('ev'),
+      kind,
+      x: pt.x,
+      y: pt.y,
+      radius: kind === 'capture_ring' ? 88 : 66,
+      timeLeft: 38,
+      maxTime: 38,
+      progress: 0,
+      targetProgress: kind === 'capture_ring' ? 9 : kind === 'challenge_obelisk' ? 12 : 1.4,
+      active: false,
+    };
+    const msgMap: Record<MapDynamicEvent['kind'], string> = {
+      capture_ring: '🔮 地圖事件【佔領守護光圈】出現！依箭頭前往撐滿 9 秒贏得免費升級寶箱！',
+      challenge_obelisk: '⚔️ 地圖事件【狂暴挑戰碑】出現！踩踏挑戰菁英潮贏取海量金幣＋道具！',
+      merchant_camp: '🏕️ 地圖事件【流浪商人營地】出現！停留 1.4 秒花 150G 購買永久攻擊 +8% & 回血！',
+    };
+    soundEngine.playPickup();
+    this.showBanner(msgMap[kind], 4.2);
+  }
+
+  private completeMapEvent(ev: MapDynamicEvent) {
+    soundEngine.playEventComplete();
+    this.mapEventCooldown = 58;
+    this.shockwaves.push({
+      x: ev.x,
+      y: ev.y,
+      radius: 16,
+      maxRadius: 240,
+      color: '#fde047',
+      life: 0.5,
+      maxLife: 0.5,
+    });
+    this.spawnBurst(ev.x, ev.y, '#fde047', 26);
+
+    if (ev.kind === 'capture_ring') {
+      const bonusGold = Math.round(120 * getDifficultyDef(this.difficultyTier).goldMult);
+      this.gold += bonusGold;
+      this.pickups.push({ x: ev.x, y: ev.y, kind: 'weapon_chest', value: 1, bobOffset: 0 });
+      this.addFloatingText(ev.x, ev.y - 28, `🔮 佔領成功！+${bonusGold}G & 武器寶箱！`, '#fde047', 16);
+      this.showBanner(`🔮 守護光圈佔領完成！獲得 +${bonusGold}G 與金色武器寶箱！`, 4.0);
+    } else if (ev.kind === 'challenge_obelisk') {
+      const bonusGold = Math.round(240 * getDifficultyDef(this.difficultyTier).goldMult);
+      this.gold += bonusGold;
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        this.pickups.push({
+          x: ev.x + Math.cos(a) * 44,
+          y: ev.y + Math.sin(a) * 44,
+          kind: 'xp',
+          value: 45 + this.level * 10,
+          bobOffset: i,
+        });
+      }
+      this.pickups.push({ x: ev.x, y: ev.y, kind: 'item', value: 1, itemId: 'magnet', bobOffset: 0 });
+      this.addFloatingText(ev.x, ev.y - 28, `⚔️ 挑戰成功！+${bonusGold}G & 磁鐵！`, '#fde047', 16);
+      this.showBanner(`⚔️ 狂暴挑戰碑制霸！獎勵 +${bonusGold}G、大量經驗與全場磁鐵！`, 4.2);
+    }
+    this.emitHud();
+  }
+
+  private triggerBossArena(cx: number, cy: number, isDino: boolean) {
+    const radius = isDino ? 480 : 410;
+    const pillars: { x: number; y: number; w: number; h: number }[] = [];
+    const pillarDist = radius * 0.48;
+    for (let i = 0; i < 4; i++) {
+      const ang = Math.PI / 4 + (Math.PI / 2) * i;
+      const px = cx + Math.cos(ang) * pillarDist - 22;
+      const py = cy + Math.sin(ang) * pillarDist - 22;
+      // Don't spawn a pillar right on top of the player
+      if (Math.hypot(px + 22 - this.playerX, py + 22 - this.playerY) > 75) {
+        pillars.push({ x: px, y: py, w: 44, h: 44 });
+      }
+    }
+    this.bossArena = {
+      cx,
+      cy,
+      radius,
+      pillars,
+      color: isDino ? '#ef4444' : '#c084fc',
+      isDino,
+    };
+    soundEngine.playArenaSummon();
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 30,
+      maxRadius: radius,
+      color: this.bossArena.color,
+      life: 0.6,
+      maxLife: 0.6,
+    });
+  }
+
+  private shatterBossArena() {
+    if (!this.bossArena) return;
+    const arena = this.bossArena;
+    this.bossArena = null;
+    soundEngine.playArenaShatter();
+    this.shockwaves.push({
+      x: arena.cx,
+      y: arena.cy,
+      radius: arena.radius * 0.5,
+      maxRadius: arena.radius * 1.1,
+      color: '#fde047',
+      life: 0.55,
+      maxLife: 0.55,
+    });
+    for (const pl of arena.pillars) {
+      this.spawnBurst(pl.x + pl.w / 2, pl.y + pl.h / 2, '#fde047', 12);
+    }
+    // Auto-magnetize all nearby gold & XP pickups on arena shatter!
+    for (const pk of this.pickups) {
+      if (pk.kind === 'xp' || pk.kind === 'gold') {
+        pk.magnetized = true;
+      }
+    }
+    this.addFloatingText(this.playerX, this.playerY - 46, '✨ 結界碎裂・全場戰利品磁力回收！', '#fde047', 15);
   }
 
   private updatePartner(dt: number) {
@@ -3667,6 +4177,8 @@ export class GameEngine {
   }
 
   private fireSkyLightning(x: number, y: number, damage: number, color: string, accentColor: string, radius: number) {
+    const stormMult = this.activeWeather?.season === 'summer' ? 1.4 : 1;
+    const finalDmg = Math.round(damage * stormMult);
     this.projectiles.push({
       x,
       y: y - 340,
@@ -3696,9 +4208,10 @@ export class GameEngine {
     this.spawnBurst(x, y, accentColor, 10);
     for (const e of this.enemies) {
       if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
-        this.damageEnemy(e, damage, color);
+        this.damageEnemy(e, finalDmg, color);
       }
     }
+    this.checkElementalTerrainReaction(x, y, 'thunder', finalDmg);
   }
 
   private fireLaserLine(
@@ -3914,6 +4427,31 @@ export class GameEngine {
           }
           if (obsBounced) break;
         }
+        if (!obsBounced && this.bossArena) {
+          for (const obs of this.bossArena.pillars) {
+            if (
+              p.x + p.radius > obs.x &&
+              p.x - p.radius < obs.x + obs.w &&
+              p.y + p.radius > obs.y &&
+              p.y - p.radius < obs.y + obs.h
+            ) {
+              const penLeft = p.x + p.radius - obs.x;
+              const penRight = obs.x + obs.w - (p.x - p.radius);
+              const penTop = p.y + p.radius - obs.y;
+              const penBottom = obs.y + obs.h - (p.y - p.radius);
+              const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+              if (minPen === penLeft || minPen === penRight) {
+                p.vx = -p.vx;
+                p.x += minPen === penLeft ? -penLeft - 1 : penRight + 1;
+              } else {
+                p.vy = -p.vy;
+                p.y += minPen === penTop ? -penTop - 1 : penBottom + 1;
+              }
+              didBounce = true;
+              break;
+            }
+          }
+        }
       }
       if (didBounce) {
         p.hitIds.clear();
@@ -4026,11 +4564,163 @@ export class GameEngine {
         consumed = true;
       }
 
+      // 1. Smash Breakable Treasure Crates for gold / heal / XP / mini-magnet!
+      this.checkCrateSmash(p.x, p.y, p.radius + 12);
+
+      // 2. Prism Crystal Pillars refract & split qualifying projectiles into 2!
+      if (!p.prismSplitUsed && spawned.length < 30) {
+        this.checkPrismRefraction(p, spawned);
+      }
+
+      // 2. Elemental Terrain Reactions (Water+Ice -> Freeze, Water+Thunder -> Conduct, Grass/Flower+Fire -> Blaze!)
+      if (
+        this.terrainReactionCd <= 0 &&
+        (p.kind === 'fireball' ||
+          p.slowDuration ||
+          p.color === '#ff5d22' ||
+          p.color === '#ea580c' ||
+          p.color === '#f97316' ||
+          p.color === '#facc15' ||
+          p.color === '#38bdf8')
+      ) {
+        const elem: 'fire' | 'ice' | 'thunder' | null =
+          p.kind === 'fireball' || p.color === '#ff5d22' || p.color === '#ea580c' || p.color === '#f97316'
+            ? 'fire'
+            : p.slowDuration
+            ? 'ice'
+            : p.color === '#facc15' || p.color === '#38bdf8'
+            ? 'thunder'
+            : null;
+        if (elem) {
+          this.checkElementalTerrainReaction(p.x, p.y, elem, p.damage);
+        }
+      }
+
       if (!consumed && p.life > 0) {
         alive.push(p);
       }
     }
     this.projectiles = alive.concat(spawned);
+  }
+
+  private checkCrateSmash(x: number, y: number, hitRadius: number) {
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const c of ch.crates) {
+      if (this.brokenCrates.has(c.uid)) continue;
+      if (Math.hypot(c.x - x, c.y - y) <= hitRadius + 14) {
+        this.brokenCrates.add(c.uid);
+        soundEngine.playCrateBreak();
+        this.spawnBurst(c.x, c.y, '#d97706', 10);
+        const roll = Math.random();
+        if (roll < 0.45) {
+          const goldVal = Math.round((28 + this.level * 4) * getDifficultyDef(this.difficultyTier).goldMult);
+          this.pickups.push({ x: c.x, y: c.y, kind: 'gold', value: goldVal, bobOffset: Math.random() * 6 });
+          this.addFloatingText(c.x, c.y - 18, `📦 寶箱金幣 +${goldVal}G`, '#fde047', 13);
+        } else if (roll < 0.72) {
+          this.pickups.push({ x: c.x, y: c.y, kind: 'item', value: 1, itemId: 'heal', bobOffset: 0 });
+          this.addFloatingText(c.x, c.y - 18, '📦 掉落回血烤魚！', '#4ade80', 13);
+        } else if (roll < 0.88) {
+          this.pickups.push({ x: c.x, y: c.y, kind: 'xp', value: 35 + this.level * 8, bobOffset: 0 });
+          this.addFloatingText(c.x, c.y - 18, '📦 發現大經驗寶石！', '#38bdf8', 13);
+        } else {
+          this.pickups.push({ x: c.x, y: c.y, kind: 'item', value: 1, itemId: 'magnet', bobOffset: 0 });
+          this.addFloatingText(c.x, c.y - 18, '📦 發現全場吸金磁鐵！', '#c084fc', 13);
+        }
+        return;
+      }
+    }
+  }
+
+  private checkPrismRefraction(p: PlayerProjectile, spawned: PlayerProjectile[]) {
+    if (
+      p.kind !== 'knife' &&
+      p.kind !== 'cross' &&
+      p.kind !== 'runetracer' &&
+      p.kind !== 'wand_bolt' &&
+      p.kind !== 'pistol_bolt' &&
+      p.kind !== 'arrow' &&
+      p.kind !== 'dove_shot'
+    ) {
+      return;
+    }
+    const ch = this.getChunk(Math.floor(p.x / CHUNK_SIZE), Math.floor(p.y / CHUNK_SIZE));
+    for (const pr of ch.prismPillars) {
+      if (Math.hypot(pr.x - p.x, pr.y - p.y) <= p.radius + 18) {
+        p.prismSplitUsed = true;
+        soundEngine.playPrismSplit();
+        this.spawnBurst(pr.x, pr.y, '#38bdf8', 9);
+        this.addFloatingText(pr.x, pr.y - 24, '💎 稜鏡折射分裂！', '#7dd3fc', 12);
+        const spd = Math.hypot(p.vx, p.vy) || 440;
+        const baseAng = Math.atan2(p.vy, p.vx);
+        const leftAng = baseAng - 0.3;
+        const rightAng = baseAng + 0.3;
+        p.vx = Math.cos(leftAng) * spd * 1.08;
+        p.vy = Math.sin(leftAng) * spd * 1.08;
+        spawned.push({
+          ...p,
+          vx: Math.cos(rightAng) * spd * 1.08,
+          vy: Math.sin(rightAng) * spd * 1.08,
+          hitIds: new Set(p.hitIds),
+          prismSplitUsed: true,
+        });
+        return;
+      }
+    }
+  }
+
+  private checkElementalTerrainReaction(x: number, y: number, elem: 'fire' | 'ice' | 'thunder', baseDmg: number) {
+    if (this.terrainReactionCd > 0) return;
+    const ch = this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+    for (const patch of ch.patches) {
+      if (x < patch.x || x > patch.x + patch.w || y < patch.y || y > patch.y + patch.h) continue;
+      const cx = patch.x + patch.w / 2;
+      const cy = patch.y + patch.h / 2;
+      const rad = Math.max(patch.w, patch.h) * 0.58;
+
+      if ((patch.kind === 'water' || patch.kind === 'ice_lake') && elem === 'thunder') {
+        this.terrainReactionCd = 0.65;
+        const shockDmg = Math.round(Math.max(24, baseDmg * 0.85));
+        soundEngine.playLightning();
+        this.shockwaves.push({ x: cx, y: cy, radius: 14, maxRadius: rad, color: '#38bdf8', life: 0.35, maxLife: 0.35 });
+        this.addFloatingText(cx, cy - 18, '⚡ 水面導電連鎖！', '#7dd3fc', 14);
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - cx, e.y - cy) <= rad + e.radius) {
+            this.damageEnemy(e, shockDmg, '#38bdf8');
+            e.slowTimer = Math.max(e.slowTimer, 1.2);
+          }
+        }
+        return;
+      }
+      if (patch.kind === 'water' && elem === 'ice') {
+        this.terrainReactionCd = 0.75;
+        soundEngine.playFreeze();
+        this.shockwaves.push({ x: cx, y: cy, radius: 14, maxRadius: rad, color: '#e0f2fe', life: 0.35, maxLife: 0.35 });
+        this.addFloatingText(cx, cy - 18, '❄️ 水面極寒凍結！', '#bae6fd', 14);
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - cx, e.y - cy) <= rad + e.radius) {
+            e.slowTimer = Math.max(e.slowTimer, 2.6);
+            this.damageEnemy(e, Math.round(Math.max(16, baseDmg * 0.45)), '#7dd3fc');
+          }
+        }
+        return;
+      }
+      if ((patch.kind === 'flower_bed' || patch.kind === 'wheat_field') && elem === 'fire') {
+        this.terrainReactionCd = 0.9;
+        soundEngine.playFireball();
+        this.addFloatingText(x, y - 18, '🔥 草地烈焰蔓延！', '#fb923c', 14);
+        this.groundZones.push({
+          x,
+          y,
+          radius: 78 * this.getAreaMult(),
+          damage: Math.round(Math.max(18, baseDmg * 0.55)),
+          color: '#f97316',
+          life: 3.2,
+          maxLife: 3.2,
+          tickTimer: 0.1,
+        });
+        return;
+      }
+    }
   }
 
   private checkBarrelDetonation(x: number, y: number, hitRadius: number): boolean {
@@ -4190,6 +4880,7 @@ export class GameEngine {
       maxLife: 0.65,
     });
     this.spawnBurst(sx, sy, '#c084fc', 24);
+    this.triggerBossArena((this.playerX + sx) / 2, (this.playerY + sy) / 2, false);
     return cfg.name;
   }
 
@@ -4323,6 +5014,9 @@ export class GameEngine {
       bossSkillTimer: 3.0,
       bossSkillCount: 0,
     });
+    if (!this.bossArena) {
+      this.triggerBossArena(this.playerX, this.playerY, true);
+    }
   }
 
   private updateEnemies(dt: number) {
@@ -5916,6 +6610,232 @@ export class GameEngine {
       }
     }
 
+    // 4.25 Breakable Treasure Crates, Spring Jump Pads & Prism Refraction Pillars!
+    for (const ch of visibleChunks) {
+      // Breakable Treasure Crates (📦)
+      for (const c of ch.crates) {
+        if (this.brokenCrates.has(c.uid)) continue;
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.3)';
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y + 12, 11, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#a1622e';
+        ctx.strokeStyle = '#2c1c12';
+        ctx.lineWidth = 2;
+        ctx.fillRect(c.x - 10, c.y - 10, 20, 20);
+        ctx.strokeRect(c.x - 10, c.y - 10, 20, 20);
+        // Diagonal plank & gold metal corner bands
+        ctx.strokeStyle = '#e5a93c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(c.x - 9, c.y - 9);
+        ctx.lineTo(c.x + 9, c.y + 9);
+        ctx.moveTo(c.x - 10, c.y);
+        ctx.lineTo(c.x + 10, c.y);
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(c.x - 2, c.y - 2, 4, 4);
+        ctx.restore();
+      }
+
+      // Spring Jump Pads (🌀)
+      for (const jp of ch.jumpPads) {
+        const onCd = this.jumpPadCooldowns.has(jp.uid);
+        ctx.save();
+        ctx.globalAlpha = onCd ? 0.42 : 0.92;
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+        ctx.beginPath();
+        ctx.arc(jp.x, jp.y, 19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0284c7';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(jp.x, jp.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Pulsing upward launch chevrons
+        const lift = onCd ? 0 : Math.sin(nowSec * 6) * 2.5;
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(jp.x - 6, jp.y + 3 - lift);
+        ctx.lineTo(jp.x, jp.y - 4 - lift);
+        ctx.lineTo(jp.x + 6, jp.y + 3 - lift);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Prism Crystal Refraction Pillars (💎)
+      for (const pr of ch.prismPillars) {
+        ctx.save();
+        const glow = 0.24 + Math.sin(nowSec * 3.5 + pr.x) * 0.08;
+        ctx.fillStyle = `rgba(56, 189, 248, ${glow})`;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, 24, 0, Math.PI * 2);
+        ctx.fill();
+        // Pedestal + faceted diamond crystal
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(pr.x - 11, pr.y + 5, 22, 8);
+        ctx.fillStyle = '#38bdf8';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(pr.x, pr.y - 18);
+        ctx.lineTo(pr.x + 11, pr.y - 2);
+        ctx.lineTo(pr.x + 7, pr.y + 8);
+        ctx.lineTo(pr.x - 7, pr.y + 8);
+        ctx.lineTo(pr.x - 11, pr.y - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(pr.x, pr.y - 13);
+        ctx.lineTo(pr.x + 4, pr.y - 2);
+        ctx.lineTo(pr.x, pr.y + 4);
+        ctx.lineTo(pr.x - 4, pr.y - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 4.28 Seasonal Weather World Features (Autumn Vortexes & Winter Warm Campfires)
+    if (this.activeWeather) {
+      for (const v of this.activeWeather.vortexes) {
+        ctx.save();
+        ctx.translate(v.x, v.y);
+        ctx.rotate(nowSec * 1.8);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, v.radius * 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.32)';
+        ctx.beginPath();
+        ctx.arc(0, 0, v.radius * 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      for (const cf of this.activeWeather.campfires) {
+        ctx.save();
+        const cg = ctx.createRadialGradient(cf.x, cf.y, 8, cf.x, cf.y, 108);
+        cg.addColorStop(0, 'rgba(251, 146, 60, 0.34)');
+        cg.addColorStop(0.65, 'rgba(249, 115, 22, 0.14)');
+        cg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cf.x, cf.y, 108, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(253, 186, 116, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Logs & warm dancing flame
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(cf.x - 12, cf.y + 2, 24, 6);
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(cf.x, cf.y - 3, 9 + Math.sin(nowSec * 9) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(cf.x, cf.y - 5, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '900 10px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillText('🔥 暖營火 (+25%攻/回血)', cf.x, cf.y - 20);
+        ctx.restore();
+      }
+    }
+
+    // 4.30 Timed Dynamic Map Event (Capture Ring / Challenge Obelisk / Wandering Merchant)
+    if (this.activeMapEvent) {
+      const ev = this.activeMapEvent;
+      const pct = Math.min(1, ev.progress / Math.max(0.01, ev.targetProgress));
+      const col =
+        ev.kind === 'capture_ring' ? '#a855f7' : ev.kind === 'challenge_obelisk' ? '#ef4444' : '#facc15';
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.14;
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y, ev.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 7]);
+      ctx.beginPath();
+      ctx.arc(ev.x, ev.y, ev.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Progress arc around the ring!
+      if (pct > 0.01) {
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(ev.x, ev.y, ev.radius + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+      }
+
+      // Center landmark icon + clear label
+      ctx.globalAlpha = 1;
+      ctx.font = '900 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0f172a';
+      const label =
+        ev.kind === 'capture_ring'
+          ? `🔮 守護光圈 (${Math.round(pct * 100)}%)`
+          : ev.kind === 'challenge_obelisk'
+          ? ev.active
+            ? `⚔️ 挑戰進行中 (${Math.ceil(ev.targetProgress - ev.progress)}s)`
+            : '⚔️ 狂暴挑戰碑 (踩踏啟動)'
+          : `🏕️ 流浪商人 (150G: +2♥ 攻+8%)`;
+      ctx.fillText(label, ev.x + 1, ev.y - ev.radius - 9);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(label, ev.x, ev.y - ev.radius - 10);
+      ctx.restore();
+    }
+
+    // 4.32 Boss Arena Tactical Perimeter & Rune Stone Pillars!
+    if (this.bossArena) {
+      const ar = this.bossArena;
+      ctx.save();
+      ctx.strokeStyle = ar.color;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 5;
+      ctx.setLineDash([18, 10]);
+      ctx.beginPath();
+      ctx.arc(ar.cx, ar.cy, ar.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      for (const pl of ar.pillars) {
+        // Carved tactical Boss Arena pillar with glowing rune cap
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = ar.color;
+        ctx.lineWidth = 2.5;
+        ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
+        ctx.strokeRect(pl.x, pl.y, pl.w, pl.h);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(pl.x + 5, pl.y + 5, pl.w - 10, pl.h - 10);
+        ctx.fillStyle = ar.color;
+        ctx.beginPath();
+        ctx.arc(pl.x + pl.w / 2, pl.y + pl.h / 2, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // 4.4 High-Risk / High-Reward Devil's Pact Altars (😈 惡魔契約祭壇)
     for (const ch of visibleChunks) {
       const altar = ch.altar;
@@ -6526,6 +7446,41 @@ export class GameEngine {
       }
     }
 
+    // Glowing directional arrow near player when a Timed Map Event is outside immediate view!
+    if (this.activeMapEvent) {
+      const ev = this.activeMapEvent;
+      const eDist = Math.hypot(ev.x - this.playerX, ev.y - this.playerY);
+      if (eDist > 180) {
+        const ang = Math.atan2(ev.y - this.playerY, ev.x - this.playerX);
+        const ax = this.playerX + Math.cos(ang) * 76;
+        const ay = this.playerY + Math.sin(ang) * 76;
+        const col = ev.kind === 'capture_ring' ? '#a855f7' : ev.kind === 'challenge_obelisk' ? '#ef4444' : '#facc15';
+        const tag = ev.kind === 'capture_ring' ? '🔮光圈' : ev.kind === 'challenge_obelisk' ? '⚔️挑戰' : '🏕️商人';
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-5, -6);
+        ctx.lineTo(-1, 0);
+        ctx.lineTo(-5, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.font = '900 10px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(tag, ax, ay - 10);
+        ctx.restore();
+      }
+    }
+
     // 8. King Bible Protective Orbiting Barrier (glowing ring + crisp trailing arcs)
     const orbitals = this.getOrbitalSpecs();
     for (let sIdx = 0; sIdx < orbitals.length; sIdx++) {
@@ -6751,6 +7706,55 @@ export class GameEngine {
       }
     }
     ctx.restore();
+
+    // Gentle, zero-dizziness active Seasonal Weather overlay + subtle status tag
+    if (this.activeWeather) {
+      const aw = this.activeWeather;
+      ctx.save();
+      if (aw.season === 'spring') {
+        ctx.strokeStyle = 'rgba(249, 168, 212, 0.34)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 10; i++) {
+          const wy = ((i * 97 + 45) % h);
+          const wx = (((i * 211) + nowSec * 220 * aw.windDirX) % w + w) % w;
+          ctx.beginPath();
+          ctx.moveTo(wx, wy);
+          ctx.lineTo(wx + 48 * aw.windDirX, wy);
+          ctx.stroke();
+        }
+      } else if (aw.season === 'summer') {
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.32)';
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 26; i++) {
+          const rx = ((i * 137 + nowSec * 90) % w);
+          const ry = ((i * 89 + nowSec * 420) % h);
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 7, ry + 18);
+          ctx.stroke();
+        }
+      }
+      // Subtle weather pill at bottom-center (never blocks top HUD or controls)
+      const wLabel =
+        aw.season === 'spring'
+          ? `🌸 花瓣順風 (${Math.ceil(aw.timer)}s) 移速+35% 範圍+18%`
+          : aw.season === 'summer'
+          ? `⛈️ 盛夏雷陣雨 (${Math.ceil(aw.timer)}s) 雷傷+40%`
+          : aw.season === 'autumn'
+          ? `🍂 落葉旋風 (${Math.ceil(aw.timer)}s) 漩渦自動聚怪`
+          : `🔥 雪原暖營火 (${Math.ceil(aw.timer)}s) 靠近回血+25%攻`;
+      ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
+      const tw = ctx.measureText(wLabel).width + 20;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+      ctx.beginPath();
+      ctx.roundRect(w / 2 - tw / 2, h - 34, tw, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(wLabel, w / 2, h - 23);
+      ctx.restore();
+    }
 
     if (this.freezeTimer > 0) {
       ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';

@@ -291,6 +291,44 @@ class SoundEngine {
     this.playTone(980, 0.09, 'triangle', 0.055, 1520, 0.025);
   }
 
+  playSpringJump() {
+    if (!this.canPlaySfx('spring', 120)) return;
+    this.playTone(260, 0.14, 'sine', 0.09, 780);
+    this.playTone(520, 0.12, 'triangle', 0.075, 1240, 0.04);
+  }
+
+  playCrateBreak() {
+    if (!this.canPlaySfx('crate', 60)) return;
+    this.playNoise(0.06, 0.075);
+    this.playTone(210, 0.07, 'square', 0.06, 95);
+    this.playTone(760, 0.07, 'triangle', 0.055, 1080, 0.03);
+  }
+
+  playPrismSplit() {
+    if (!this.canPlaySfx('prism', 65)) return;
+    this.playTone(1180, 0.08, 'sine', 0.065, 1760);
+    this.playTone(1560, 0.1, 'triangle', 0.055, 2090, 0.03);
+  }
+
+  playArenaSummon() {
+    this.playNoise(0.18, 0.08);
+    this.playTone(130, 0.35, 'sawtooth', 0.09, 85);
+    this.playTone(260, 0.25, 'triangle', 0.075, 390, 0.08);
+  }
+
+  playArenaShatter() {
+    this.playNoise(0.14, 0.07);
+    [523, 659, 784, 1046, 1318].forEach((n, i) =>
+      this.playTone(n, 0.12, 'triangle', 0.075, n * 1.05, i * 0.045)
+    );
+  }
+
+  playEventComplete() {
+    [587, 740, 880, 1175].forEach((n, i) =>
+      this.playTone(n, 0.14, 'triangle', 0.085, undefined, i * 0.06)
+    );
+  }
+
   playPickup() {
     if (!this.canPlaySfx('pickup', 35)) return;
     this.playTone(720, 0.055, 'square', 0.045, 1020);
