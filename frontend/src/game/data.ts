@@ -10,8 +10,14 @@ import {
   DifficultyTier,
   ElementSetDef,
   EliteAffix,
+  GoldenEggStats,
   ItemDef,
   ItemId,
+  PetDef,
+  PetId,
+  PlayerProfile,
+  RelicDef,
+  RelicId,
   SkinDef,
   SkinId,
   StageDef,
@@ -1543,3 +1549,351 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     color: '#22c55e',
   },
 ];
+
+// === #5: 命運塔羅／聖物卡組 (15 張流派核心卡，開局最多裝備 3 張) ===
+export const MAX_EQUIPPED_RELICS = 3;
+export const STARTER_RELIC_IDS: RelicId[] = ['golden_rush', 'giant_slayer', 'twin_bond'];
+
+export const RELIC_LIST: RelicDef[] = [
+  {
+    id: 'golden_rush',
+    roman: 'I',
+    name: '黃金狂潮',
+    icon: '💰',
+    color: '#facc15',
+    cost: 0,
+    tag: '發財回血',
+    description: '擊殺怪物 15% 額外掉落大金袋（+25 金幣），且有 4% 機率直接回復 1 滴血！',
+  },
+  {
+    id: 'giant_slayer',
+    roman: 'II',
+    name: '巨神殺手',
+    icon: '⚔️',
+    color: '#f87171',
+    cost: 0,
+    tag: '屠龍專武',
+    description: '對菁英怪、小 Boss 與大 Boss 恐龍傷害永久 +60%！',
+  },
+  {
+    id: 'twin_bond',
+    roman: 'III',
+    name: '雙人合擊',
+    icon: '🤝',
+    color: '#38bdf8',
+    cost: 0,
+    tag: '隊友爆發',
+    description: 'AI 夥伴攻擊力 +80%、攻速 +35%，且大招冷卻加速 +35%！',
+  },
+  {
+    id: 'lone_wolf',
+    roman: 'IV',
+    name: '孤狼覺醒',
+    icon: '🐺',
+    color: '#fb923c',
+    cost: 600,
+    tag: '精兵極限',
+    description: '身上持有武器 ≤ 3 把時，全武器傷害直接 ×2.2！（極限精兵流核心）',
+  },
+  {
+    id: 'frost_fire',
+    roman: 'V',
+    name: '冰火交響',
+    icon: '❄️',
+    color: '#22d3ee',
+    cost: 750,
+    tag: '控場灼燒',
+    description: '所有武器命中怪物時同步施加極寒緩速 35% 與高溫灼燒持續傷害！',
+  },
+  {
+    id: 'vampiric_grail',
+    roman: 'VI',
+    name: '吸血聖杯',
+    icon: '🍷',
+    color: '#e11d48',
+    cost: 900,
+    tag: '永續續戰',
+    description: '每擊殺 45 隻怪物自動回復 1 滴血（滿血時轉為 1 層免費護盾）！',
+  },
+  {
+    id: 'berserk_heart',
+    roman: 'VII',
+    name: '狂戰嗜血',
+    icon: '🔥',
+    color: '#ef4444',
+    cost: 850,
+    tag: '殘血狂暴',
+    description: '每損失 1 滴血，全武器傷害 +18%、冷卻縮短 6%（半血以下全面狂暴）！',
+  },
+  {
+    id: 'gale_stride',
+    roman: 'VIII',
+    name: '疾風連斬',
+    icon: '🌪️',
+    color: '#34d399',
+    cost: 700,
+    tag: '走位輸出',
+    description: '移動速度 +25%，且移動走位期間全武器傷害額外 +30%！',
+  },
+  {
+    id: 'chrono_weaver',
+    roman: 'IX',
+    name: '時光織者',
+    icon: '⏳',
+    color: '#a78bfa',
+    cost: 1000,
+    tag: '極速連發',
+    description: '全體武器冷卻縮短 22%，且無敵／冰凍等道具持續時間 +45%！',
+  },
+  {
+    id: 'titan_aoe',
+    roman: 'X',
+    name: '巨幅轟炸',
+    icon: '💥',
+    color: '#f97316',
+    cost: 950,
+    tag: '全屏覆蓋',
+    description: '所有武器攻擊範圍、爆炸半徑與彈幕覆蓋面積直接擴大 +35%！',
+  },
+  {
+    id: 'aegis_fortress',
+    roman: 'XI',
+    name: '堅不可摧',
+    icon: '🛡️',
+    color: '#60a5fa',
+    cost: 800,
+    tag: '鐵壁護盾',
+    description: '開局最大血量 +3、受傷無敵延長 +60%，且每 30 秒獲得 1 層免費護盾！',
+  },
+  {
+    id: 'thunder_lord',
+    roman: 'XII',
+    name: '雷霆萬鈞',
+    icon: '⚡',
+    color: '#fde047',
+    cost: 1100,
+    tag: '天雷制裁',
+    description: '每 1.8 秒自動對畫面內隨機 3 隻怪物降下高傷天雷（必定暴擊）！',
+  },
+  {
+    id: 'magnet_king',
+    roman: 'XIII',
+    name: '幸運磁王',
+    icon: '🧲',
+    color: '#c084fc',
+    cost: 650,
+    tag: '光速升級',
+    description: '拾取範圍 +120%、經驗倍率 +35%，且每局升級重選次數額外 +3 次！',
+  },
+  {
+    id: 'four_seasons',
+    roman: 'XIV',
+    name: '四季旅人',
+    icon: '🌸',
+    color: '#f472b6',
+    cost: 900,
+    tag: '地貌祝福',
+    description: '依所在季節觸發強化：春(每15秒回血)、夏(+35%攻)、秋(+50%金幣)、冬(+35%攻速)！',
+  },
+  {
+    id: 'crit_overlord',
+    roman: 'XV',
+    name: '破界會心',
+    icon: '💎',
+    color: '#2dd4bf',
+    cost: 1200,
+    tag: '暴擊核爆',
+    description: '暴擊率 +25%、暴擊傷害提升至 2.8 倍，且每次暴擊對周圍造成震盪濺射！',
+  },
+];
+
+export const RELICS: Record<RelicId, RelicDef> = RELIC_LIST.reduce((acc, r) => {
+  acc[r.id] = r;
+  return acc;
+}, {} as Record<RelicId, RelicDef>);
+
+// === #7: 局外寵物／守護靈育成系統 (6 隻守護靈，Lv.1→10 三階外觀進化) ===
+export const PET_LIST: PetDef[] = [
+  {
+    id: 'salmon_spirit',
+    name: '小鮭魚靈',
+    icon: '🐟',
+    color: '#fb923c',
+    accentColor: '#fed7aa',
+    adoptCost: 300,
+    upgradeBaseCost: 220,
+    maxLevel: 10,
+    passiveText: '拾取範圍 +12%/級',
+    activeText: '定期釋放治癒水波（回血 1 滴或賜盾）並將周圍經驗球拉向玩家',
+    evoNames: ['幼年期・氣泡小鮭', '成長期・靈泉鮭靈', '究級體・黃金海皇鮭'],
+  },
+  {
+    id: 'lucky_shiba',
+    name: '招財柴犬',
+    icon: '🐕',
+    color: '#facc15',
+    accentColor: '#fef08a',
+    adoptCost: 450,
+    upgradeBaseCost: 260,
+    maxLevel: 10,
+    passiveText: '金幣收益 +8%/級',
+    activeText: '自動吸附全場金幣，並定期挖出黃金骨頭大金袋（隨等級爆量加金幣）',
+    evoNames: ['幼年期・元寶柴柴', '成長期・招財福犬', '究級體・金庫神犬'],
+  },
+  {
+    id: 'mecha_dino',
+    name: '機械小恐龍',
+    icon: '🦖',
+    color: '#34d399',
+    accentColor: '#6ee7b7',
+    adoptCost: 650,
+    upgradeBaseCost: 300,
+    maxLevel: 10,
+    passiveText: '對菁英與 Boss 傷害 +5%/級',
+    activeText: '鎖定最強菁英／Boss 發射穿透電漿雷射，高頻重擊高血目標',
+    evoNames: ['幼年期・發條暴龍', '成長期・電漿機龍', '究級體・超導霸王龍'],
+  },
+  {
+    id: 'frost_penguin',
+    name: '雪地企鵝',
+    icon: '🐧',
+    color: '#38bdf8',
+    accentColor: '#bae6fd',
+    adoptCost: 550,
+    upgradeBaseCost: 260,
+    maxLevel: 10,
+    passiveText: '周圍近戰怪移速 -15%',
+    activeText: '定期釋放極寒冰環，造成範圍冰傷並凍結逼近的怪物 2.2 秒',
+    evoNames: ['幼年期・雪球企鵝', '成長期・冰霜領主', '究級體・極光帝企鵝'],
+  },
+  {
+    id: 'star_owl',
+    name: '智慧貓頭鷹',
+    icon: '🦉',
+    color: '#a78bfa',
+    accentColor: '#ddd6fe',
+    adoptCost: 600,
+    upgradeBaseCost: 280,
+    maxLevel: 10,
+    passiveText: '經驗 +6%/級・冷卻 -1.5%/級',
+    activeText: '定期召喚星辰光束轟擊隨機敵群，加速清怪與光速升級',
+    evoNames: ['幼年期・星塵幼鴞', '成長期・秘法靈鴞', '究級體・星穹賢者'],
+  },
+  {
+    id: 'golden_dragon',
+    name: '黃金幼龍',
+    icon: '🐉',
+    color: '#f59e0b',
+    accentColor: '#fef3c7',
+    adoptCost: 1200,
+    upgradeBaseCost: 380,
+    maxLevel: 10,
+    passiveText: '全攻擊 +4%/級・暴擊 +1.5%/級',
+    activeText: '噴吐黃金龍炎清場，並週期賜予 1 層「龍鱗護盾」直接擋下致命撞擊！',
+    evoNames: ['幼年期・金鱗幼龍', '成長期・耀日飛龍', '究級體・永恆黃金古龍'],
+  },
+];
+
+export const PETS: Record<PetId, PetDef> = PET_LIST.reduce((acc, p) => {
+  acc[p.id] = p;
+  return acc;
+}, {} as Record<PetId, PetDef>);
+
+export function getPetUpgradeCost(petId: PetId, currentLevel: number): number {
+  const def = PETS[petId];
+  if (!def) return 999999;
+  if (currentLevel <= 0) return def.adoptCost;
+  return Math.round(def.upgradeBaseCost * Math.pow(1.42, currentLevel - 1));
+}
+
+export function getPetEvoStage(level: number): 0 | 1 | 2 {
+  if (level >= 8) return 2;
+  if (level >= 4) return 1;
+  return 0;
+}
+
+// === #8: 鮭魚金蛋無盡轉生＋恐龍核晶＋家族總戰力 ===
+export const GOLDEN_EGG_GOLD_COST = 2000;
+export const GOLDEN_EGGS_PER_CORE = 3;
+
+export const EMPTY_GOLDEN_EGG_STATS: GoldenEggStats = {
+  count: 0,
+  attackPct: 0,
+  hpBonus: 0,
+  moveSpeedPct: 0,
+  cooldownPct: 0,
+  goldPct: 0,
+  xpPct: 0,
+  critPct: 0,
+};
+
+export function getGoldenEggsForChar(profile: PlayerProfile | null | undefined, characterId: CharacterId): GoldenEggStats {
+  const raw = profile?.golden_eggs?.[characterId];
+  if (!raw) return { ...EMPTY_GOLDEN_EGG_STATS };
+  return {
+    count: raw.count || 0,
+    attackPct: raw.attackPct || 0,
+    hpBonus: raw.hpBonus || 0,
+    moveSpeedPct: raw.moveSpeedPct || 0,
+    cooldownPct: raw.cooldownPct || 0,
+    goldPct: raw.goldPct || 0,
+    xpPct: raw.xpPct || 0,
+    critPct: raw.critPct || 0,
+  };
+}
+
+export function getTotalGoldenEggCount(profile: PlayerProfile | null | undefined): number {
+  if (!profile?.golden_eggs) return 0;
+  return Object.values(profile.golden_eggs).reduce((sum, e) => sum + (e?.count || 0), 0);
+}
+
+export function computeFamilyPower(profile: PlayerProfile | null | undefined): {
+  score: number;
+  title: string;
+  color: string;
+  totalEggs: number;
+  totalPetLevels: number;
+} {
+  if (!profile) {
+    return { score: 0, title: '鮭魚見習生', color: '#94a3b8', totalEggs: 0, totalPetLevels: 0 };
+  }
+  const upgradeSum = Object.values(profile.upgrades || {}).reduce((s, v) => s + (v || 0), 0);
+  const relicCount = (profile.unlocked_relics?.length ?? STARTER_RELIC_IDS.length);
+  const totalPetLevels = Object.values(profile.pet_levels || {}).reduce((s, v) => s + (v || 0), 0);
+  const totalEggs = getTotalGoldenEggCount(profile);
+  const skinCount = Object.values(profile.unlocked_char_skins || {}).reduce(
+    (s, arr) => s + Math.max(0, (arr?.length || 1) - 1),
+    0
+  );
+  const clearSum = Object.values(profile.stage_clears || {}).reduce((s, v) => s + (v || 0), 0);
+  const score =
+    upgradeSum * 120 +
+    relicCount * 260 +
+    totalPetLevels * 180 +
+    totalEggs * 95 +
+    skinCount * 140 +
+    (profile.discovered_weapons?.length || 0) * 45 +
+    (profile.dino_kills || 0) * 150 +
+    clearSum * 320;
+
+  let title = '🐟 鮭魚見習生';
+  let color = '#94a3b8';
+  if (score >= 25000) {
+    title = '🌌 宇宙無盡霸主';
+    color = '#f472b6';
+  } else if (score >= 12000) {
+    title = '👑 終極神話家族';
+    color = '#facc15';
+  } else if (score >= 6000) {
+    title = '🐉 傳奇獵龍戰隊';
+    color = '#fb923c';
+  } else if (score >= 2800) {
+    title = '⚔️ 雙人菁英勇者';
+    color = '#38bdf8';
+  } else if (score >= 1000) {
+    title = '🔥 鮭魚冒險家';
+    color = '#4ade80';
+  }
+  return { score, title, color, totalEggs, totalPetLevels };
+}
+

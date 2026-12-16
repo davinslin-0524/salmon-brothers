@@ -10,7 +10,11 @@ from fastapi.staticfiles import StaticFiles
 import database
 from models import (
     AuthRequest,
+    GoldenEggHatchRequest,
     MidRunSaveRequest,
+    PetActionRequest,
+    RelicEquipRequest,
+    RelicUnlockRequest,
     RunFinishRequest,
     SkinEquipRequest,
     SkinUnlockRequest,
@@ -99,6 +103,48 @@ def equip_skin(req: SkinEquipRequest, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.post("/api/relics/unlock")
+def unlock_relic(req: RelicUnlockRequest, user=Depends(get_current_user)):
+    try:
+        return database.unlock_relic(user["user_id"], req.relic_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/relics/equip")
+def equip_relics(req: RelicEquipRequest, user=Depends(get_current_user)):
+    try:
+        return database.equip_relics(user["user_id"], req.relic_ids)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/pets/upgrade")
+def upgrade_pet(req: PetActionRequest, user=Depends(get_current_user)):
+    try:
+        return database.upgrade_pet(user["user_id"], req.pet_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/pets/equip")
+def equip_pet(req: PetActionRequest, user=Depends(get_current_user)):
+    try:
+        return database.equip_pet(user["user_id"], req.pet_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/eggs/hatch")
+def hatch_golden_eggs(req: GoldenEggHatchRequest, user=Depends(get_current_user)):
+    try:
+        return database.hatch_golden_eggs(
+            user["user_id"], req.character_id, req.currency, req.count
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/runs/finish")
 def finish_run(req: RunFinishRequest, user=Depends(get_current_user)):
     return database.finish_run(
@@ -112,6 +158,8 @@ def finish_run(req: RunFinishRequest, user=Depends(get_current_user)):
         gold_earned=req.gold_earned,
         cleared=req.cleared,
         killed_dino=req.killed_dino,
+        mini_boss_kills=req.mini_boss_kills,
+        calamity_count=req.calamity_count,
         discovered_weapons=req.discovered_weapons,
     )
 

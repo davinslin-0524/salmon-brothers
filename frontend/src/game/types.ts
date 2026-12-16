@@ -142,6 +142,67 @@ export interface CalamityDef {
   description: string;
 }
 
+export type RelicId =
+  | 'golden_rush'
+  | 'giant_slayer'
+  | 'twin_bond'
+  | 'lone_wolf'
+  | 'frost_fire'
+  | 'vampiric_grail'
+  | 'berserk_heart'
+  | 'gale_stride'
+  | 'chrono_weaver'
+  | 'titan_aoe'
+  | 'aegis_fortress'
+  | 'thunder_lord'
+  | 'magnet_king'
+  | 'four_seasons'
+  | 'crit_overlord';
+
+export interface RelicDef {
+  id: RelicId;
+  roman: string;
+  name: string;
+  icon: string;
+  color: string;
+  cost: number; // 0 = starter unlocked
+  tag: string;
+  description: string;
+}
+
+export type PetId =
+  | 'salmon_spirit'
+  | 'lucky_shiba'
+  | 'mecha_dino'
+  | 'frost_penguin'
+  | 'star_owl'
+  | 'golden_dragon';
+
+export interface PetDef {
+  id: PetId;
+  name: string;
+  icon: string;
+  color: string;
+  accentColor: string;
+  adoptCost: number;
+  upgradeBaseCost: number;
+  maxLevel: number;
+  passiveText: string;
+  activeText: string;
+  evoNames: [string, string, string]; // Lv1-3, Lv4-7, Lv8-10
+}
+
+export interface GoldenEggStats {
+  count: number;
+  attackPct: number;
+  hpBonus: number;
+  moveSpeedPct: number;
+  cooldownPct: number;
+  goldPct: number;
+  xpPct: number;
+  critPct: number;
+}
+
 export interface RunRecord {
   stage_id: number;
   difficulty_tier?: number;
@@ -165,12 +226,19 @@ export interface AwardedSkinDrop {
 export interface PlayerProfile {
   username: string;
   gold: number;
+  dino_cores?: number;
   unlocked_stages: number[];
   stage_clears?: Record<string, number>;
   unlocked_skins?: SkinId[];
   unlocked_char_skins?: Record<string, SkinId[]>;
   equipped_skins?: Record<string, SkinId>;
+  unlocked_relics?: RelicId[];
+  equipped_relics?: RelicId[];
+  pet_levels?: Partial<Record<PetId, number>>;
+  equipped_pet?: PetId | '';
+  golden_eggs?: Record<string, GoldenEggStats>;
   awarded_skin?: AwardedSkinDrop | null;
+  awarded_dino_cores?: number;
   upgrades: PlayerUpgrades;
   discovered_weapons: WeaponId[];
   total_kills: number;
@@ -394,6 +462,13 @@ export interface HudSnapshot {
   difficultyTier: DifficultyTier;
   activeCalamities: CalamityId[];
   maxWeaponSlots: number;
+  miniBossKills: number;
+  equippedRelics: RelicId[];
+  equippedPet: PetId | '';
+  petLevel: number;
+  shieldCharges: number;
+  goldenEggCount: number;
+  critPct: number;
 }
 
 export type MapLayoutId = 'cross' | 'corridor' | 'x_shape' | 'grid' | 'ring';
@@ -406,6 +481,11 @@ export interface SerializableMidRunState {
   stageId: number;
   difficultyTier?: DifficultyTier;
   calamities?: CalamityId[];
+  equippedRelics?: RelicId[];
+  equippedPet?: PetId | '';
+  petLevel?: number;
+  miniBossKills?: number;
+  shieldCharges?: number;
   characterId: CharacterId;
   partnerId: CharacterId;
   skinId?: SkinId;

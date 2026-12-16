@@ -1,9 +1,24 @@
-import { CHARACTER_LIST, COLLECTIBLE_SKIN_IDS, SKINS } from './game/data';
+import {
+  CHARACTER_LIST,
+  COLLECTIBLE_SKIN_IDS,
+  EMPTY_GOLDEN_EGG_STATS,
+  GOLDEN_EGG_GOLD_COST,
+  GOLDEN_EGGS_PER_CORE,
+  MAX_EQUIPPED_RELICS,
+  PETS,
+  RELICS,
+  SKINS,
+  STARTER_RELIC_IDS,
+  getPetUpgradeCost,
+} from './game/data';
 import {
   AwardedSkinDrop,
   CharacterId,
+  GoldenEggStats,
+  PetId,
   PlayerProfile,
   PlayerUpgrades,
+  RelicId,
   SerializableMidRunState,
   SkinId,
   UpgradeKey,
@@ -168,11 +183,17 @@ export async function registerUser(
       const profile: PlayerProfile = {
         username,
         gold: 0,
+        dino_cores: 0,
         unlocked_stages: [1],
         stage_clears: {},
         unlocked_skins: ['classic'],
         unlocked_char_skins: buildDefaultCharSkins(),
         equipped_skins: {},
+        unlocked_relics: [...STARTER_RELIC_IDS],
+        equipped_relics: [],
+        pet_levels: {},
+        equipped_pet: '',
+        golden_eggs: {},
         upgrades: { ...DEFAULT_UPGRADES },
         discovered_weapons: [],
         total_kills: 0,
@@ -192,6 +213,7 @@ export async function registerUser(
 }
 
 function normalizeLocalProfile(p: PlayerProfile): PlayerProfile {
+  if (typeof p.dino_cores !== 'number') p.dino_cores = 0;
   if (!p.stage_clears) p.stage_clears = {};
   for (const st of [1, 2]) {
     if (p.unlocked_stages.includes(st + 1) && (p.stage_clears[String(st)] || 0) < 1) {
@@ -221,6 +243,28 @@ function normalizeLocalProfile(p: PlayerProfile): PlayerProfile {
       p.unlocked_char_skins[cid].push(sid);
     }
   }
+
+  // Normalize Tarot Relics (#5)
+  const unlockedRelics = Array.isArray(p.unlocked_relics)
+    ? p.unlocked_relics.filter((r) => Boolean(RELICS[r]))
+    : [];
+  for (const starter of STARTER_RELIC_IDS) {
+    if (!unlockedRelics.includes(starter)) unlockedRelics.push(starter);
+  }
+  p.unlocked_relics = unlockedRelics;
+  p.equipped_relics = (Array.isArray(p.equipped_relics) ? p.equipped_relics : [])
+    .filter((r, idx, arr) => unlockedRelics.includes(r) && arr.indexOf(r) === idx)
+    .slice(0, MAX_EQUIPPED_RELICS);
+
+  // Normalize Guardian Pets (#7)
+  if (!p.pet_levels) p.pet_levels = {};
+  if (!p.equipped_pet) p.equipped_pet = '';
+  if (p.equipped_pet && !(p.pet_levels[p.equipped_pet] && p.pet_levels[p.equipped_pet]! > 0)) {
+    p.equipped_pet = '';
+  }
+
+  // Normalize Golden Eggs (#8)
+  if (!p.golden_eggs) p.golden_eggs = {};
   return p;
 }
 
@@ -316,6 +360,147 @@ export async function equipSkin(characterId: CharacterId, skinId: SkinId): Promi
   );
 }
 
+export async function unlockRelic(relicId: RelicId): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/relics/unlock',
+    { method: 'POST', body: JSON.stringify({ relic_id: relicId }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      const def = RELICS[relicId];
+      if (!def) throw new Error('未知的聖物卡');
+      if (p.unlocked_relics!.includes(relicId)) throw new Error('已經解鎖過這張聖物卡了');
+      if (p.gold < def.cost) throw new Error('金錢不足');
+      p.gold -= def.cost;
+      p.unlocked_relics = [...p.unlocked_relics!, relicId];
+      if (p.equipped_relics!.length < MAX_EQUIPPED_RELICS) {
+        p.equipped_relics = [...p.equipped_relics!, relicId];
+      }
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
+export async function equipRelics(relicIds: RelicId[]): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/relics/equip',
+    { method: 'POST', body: JSON.stringify({ relic_ids: relicIds }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      if (relicIds.length > MAX_EQUIPPED_RELICS) {
+        throw new Error(`最多只能同時裝備 ${MAX_EQUIPPED_RELICS} 張聖物卡`);
+      }
+      const cleaned: RelicId[] = [];
+      for (const rid of relicIds) {
+        if (!p.unlocked_relics!.includes(rid)) throw new Error('無法裝備尚未解鎖的聖物卡');
+        if (!cleaned.includes(rid)) cleaned.push(rid);
+      }
+      p.equipped_relics = cleaned;
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
+export async function upgradePet(petId: PetId): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/pets/upgrade',
+    { method: 'POST', body: JSON.stringify({ pet_id: petId }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      const def = PETS[petId];
+      if (!def) throw new Error('未知的守護靈寵物');
+      const curLv = p.pet_levels![petId] || 0;
+      if (curLv >= def.maxLevel) throw new Error('此守護靈已達最高進化等級 Lv.10');
+      const cost = getPetUpgradeCost(petId, curLv);
+      if (p.gold < cost) throw new Error('金錢不足');
+      p.gold -= cost;
+      p.pet_levels = { ...p.pet_levels!, [petId]: curLv + 1 };
+      if (curLv === 0 && !p.equipped_pet) {
+        p.equipped_pet = petId;
+      }
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
+export async function equipPet(petId: PetId | ''): Promise<PlayerProfile> {
+  return requestWithFallback<PlayerProfile>(
+    '/api/pets/equip',
+    { method: 'POST', body: JSON.stringify({ pet_id: petId }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      if (petId && !(p.pet_levels![petId] && p.pet_levels![petId]! > 0)) {
+        throw new Error('尚未領養此守護靈');
+      }
+      p.equipped_pet = petId;
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
+const LOCAL_EGG_ROLLS: [keyof Omit<GoldenEggStats, 'count'>, number][] = [
+  ['attackPct', 1.0],
+  ['hpBonus', 0.5],
+  ['moveSpeedPct', 0.8],
+  ['cooldownPct', 0.5],
+  ['goldPct', 2.0],
+  ['xpPct', 1.5],
+  ['critPct', 0.8],
+];
+
+export async function hatchGoldenEggs(
+  characterId: CharacterId,
+  currency: 'gold' | 'core',
+  count = 1
+): Promise<PlayerProfile> {
+  const qty = Math.max(1, Math.min(100, Math.round(count)));
+  return requestWithFallback<PlayerProfile>(
+    '/api/eggs/hatch',
+    { method: 'POST', body: JSON.stringify({ character_id: characterId, currency, count: qty }) },
+    () => {
+      const db = loadLocalDb();
+      const entry = getLocalCurrentUser(db);
+      const p = normalizeLocalProfile(entry.profile);
+      let eggsToAdd = 0;
+      if (currency === 'core') {
+        if ((p.dino_cores || 0) < qty) throw new Error('恐龍核晶不足');
+        p.dino_cores = (p.dino_cores || 0) - qty;
+        eggsToAdd = qty * GOLDEN_EGGS_PER_CORE;
+      } else {
+        const totalCost = GOLDEN_EGG_GOLD_COST * qty;
+        if (p.gold < totalCost) throw new Error('金錢不足');
+        p.gold -= totalCost;
+        eggsToAdd = qty;
+      }
+      const prev: GoldenEggStats = {
+        ...EMPTY_GOLDEN_EGG_STATS,
+        ...(p.golden_eggs![characterId] || {}),
+      };
+      prev.count += eggsToAdd;
+      for (let i = 0; i < eggsToAdd; i++) {
+        for (let r = 0; r < 2; r++) {
+          const [key, delta] = LOCAL_EGG_ROLLS[Math.floor(Math.random() * LOCAL_EGG_ROLLS.length)];
+          prev[key] = Math.round((prev[key] + delta) * 100) / 100;
+        }
+      }
+      p.golden_eggs = { ...p.golden_eggs!, [characterId]: prev };
+      saveLocalDb(db);
+      return { ...p };
+    }
+  );
+}
+
 export async function finishRun(payload: {
   stage_id: number;
   difficulty_tier?: number;
@@ -326,17 +511,36 @@ export async function finishRun(payload: {
   gold_earned: number;
   cleared: boolean;
   killed_dino: boolean;
+  mini_boss_kills?: number;
+  calamity_count?: number;
   discovered_weapons: WeaponId[];
 }): Promise<PlayerProfile> {
   const tier = Math.max(1, Math.min(5, Math.round(payload.difficulty_tier || 1)));
+  const miniKills = Math.max(0, Math.round(payload.mini_boss_kills || 0));
+  const calCount = Math.max(0, Math.round(payload.calamity_count || 0));
   return requestWithFallback<PlayerProfile>(
     '/api/runs/finish',
-    { method: 'POST', body: JSON.stringify({ ...payload, difficulty_tier: tier }) },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        difficulty_tier: tier,
+        mini_boss_kills: miniKills,
+        calamity_count: calCount,
+      }),
+    },
     () => {
       const db = loadLocalDb();
       const entry = getLocalCurrentUser(db);
       const p = normalizeLocalProfile(entry.profile);
       p.gold += Math.max(0, payload.gold_earned);
+      let awardedCores =
+        miniKills +
+        (payload.killed_dino ? 3 * tier : 0) +
+        (payload.cleared ? 2 * tier + calCount : 0);
+      if (awardedCores === 0 && payload.survived_seconds >= 180) awardedCores = 1;
+      p.dino_cores = (p.dino_cores || 0) + awardedCores;
+
       const unlocked = new Set(p.unlocked_stages);
       let awardedSkin: AwardedSkinDrop | null = null;
 
@@ -415,7 +619,7 @@ export async function finishRun(payload: {
         ...p.recent_records,
       ].slice(0, 15);
       saveLocalDb(db);
-      return { ...p, awarded_skin: awardedSkin };
+      return { ...p, awarded_skin: awardedSkin, awarded_dino_cores: awardedCores };
     }
   );
 }

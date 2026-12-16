@@ -6,20 +6,26 @@ import {
   CHARACTER_LIST,
   CHARACTERS,
   COLLECTIBLE_SKIN_IDS,
+  computeFamilyPower,
   countCollectedExclusiveSkins,
   DIFFICULTIES,
   getCalamityGoldMult,
   getCharacterSkinName,
   getCharUnlockedSkins,
   getDifficultyDef,
+  getGoldenEggsForChar,
   getPairSynergy,
   MAP_LAYOUTS,
+  MAX_EQUIPPED_RELICS,
+  PETS,
+  RELICS,
   SKIN_LIST,
   SKINS,
   STAGES,
   TOTAL_COLLECTIBLE_SKINS,
 } from '../game/data';
 import { CalamityId, CharacterId, DifficultyTier, MapLayoutChoice, PlayerProfile, SkinId } from '../game/types';
+import { GoldenEggsPanel, PetsPanel, RelicsPanel } from './MetaGrowthPanels';
 import { PixelPortrait } from './PixelPortrait';
 import { UpgradeShop } from './UpgradeShop';
 import { WeaponCodex } from './WeaponCodex';
@@ -39,7 +45,7 @@ interface Props {
   onLogout: () => void;
 }
 
-type Tab = 'play' | 'skins' | 'shop' | 'codex' | 'records';
+type Tab = 'play' | 'relics' | 'pets' | 'eggs' | 'skins' | 'shop' | 'codex' | 'records';
 
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -183,10 +189,14 @@ export const LobbyScreen: React.FC<Props> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold} G</div>
+          <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold.toLocaleString()} G</div>
+          <div style={{ color: '#34d399', fontWeight: 900, fontSize: 14 }}>🧬 {profile.dino_cores ?? 0} 核晶</div>
+          <div style={{ color: computeFamilyPower(profile).color, fontWeight: 900, fontSize: 13 }}>
+            🏆 戰力 {computeFamilyPower(profile).score.toLocaleString()}
+          </div>
           <div style={{ color: '#4ade80', fontSize: 13 }}>擊殺：{profile.total_kills}</div>
           <div style={{ color: '#f472b6', fontSize: 13 }}>
-            🎨 專屬造型：{totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS}
+            🎨 造型：{totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS}
           </div>
           {profile.dino_kills > 0 && (
             <div style={{ color: '#f87171', fontSize: 13 }}>🦖 屠龍：{profile.dino_kills}</div>
@@ -220,16 +230,34 @@ export const LobbyScreen: React.FC<Props> = ({
           ⚔️ 出發冒險
         </button>
         <button
-          className={`mc-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
-          onClick={() => setTab('skins')}
+          className={`mc-btn ${tab === 'relics' ? 'mc-btn-gold' : ''}`}
+          onClick={() => setTab('relics')}
         >
-          🎨 專屬造型衣櫥 ({totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS})
+          🃏 命運聖物卡 ({(profile.equipped_relics ?? []).length}/{MAX_EQUIPPED_RELICS})
+        </button>
+        <button
+          className={`mc-btn ${tab === 'pets' ? 'mc-btn-cyan' : ''}`}
+          onClick={() => setTab('pets')}
+        >
+          🐾 守護靈寵物{profile.equipped_pet && PETS[profile.equipped_pet] ? ` (${PETS[profile.equipped_pet].icon}Lv.${profile.pet_levels?.[profile.equipped_pet] ?? 1})` : ''}
+        </button>
+        <button
+          className={`mc-btn ${tab === 'eggs' ? 'mc-btn-gold' : ''}`}
+          onClick={() => setTab('eggs')}
+        >
+          🥚 金蛋無盡轉生 ({computeFamilyPower(profile).totalEggs})
         </button>
         <button
           className={`mc-btn ${tab === 'shop' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('shop')}
         >
           🛒 永久成長商店
+        </button>
+        <button
+          className={`mc-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
+          onClick={() => setTab('skins')}
+        >
+          🎨 專屬造型衣櫥 ({totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS})
         </button>
         <button
           className={`mc-btn ${tab === 'codex' ? 'mc-btn-cyan' : ''}`}
@@ -671,6 +699,52 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* Pre-Run Meta-Progression Loadout Strip (#5/#7/#8) */}
+            <div
+              className="mc-panel"
+              style={{
+                padding: '10px 14px',
+                background: 'rgba(15, 23, 42, 0.78)',
+                borderColor: '#6366f1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12 }}>
+                <span style={{ color: '#c084fc', fontWeight: 900 }}>
+                  🃏 聖物卡：
+                  {(profile.equipped_relics ?? []).length > 0
+                    ? (profile.equipped_relics ?? [])
+                        .map((rid) => (RELICS[rid] ? `${RELICS[rid].icon}${RELICS[rid].name}` : ''))
+                        .join('・')
+                    : '尚未裝備（點右側配置）'}
+                </span>
+                <span style={{ color: '#38bdf8', fontWeight: 900 }}>
+                  🐾 守護靈：
+                  {profile.equipped_pet && PETS[profile.equipped_pet]
+                    ? `${PETS[profile.equipped_pet].icon} ${PETS[profile.equipped_pet].name} Lv.${profile.pet_levels?.[profile.equipped_pet] ?? 1}`
+                    : '無'}
+                </span>
+                <span style={{ color: '#facc15', fontWeight: 900 }}>
+                  🥚 {CHARACTERS[selectedChar].name} 金蛋：×{getGoldenEggsForChar(profile, selectedChar).count}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button className="mc-btn" style={{ padding: '4px 9px', fontSize: 11 }} onClick={() => setTab('relics')}>
+                  配聖物卡
+                </button>
+                <button className="mc-btn" style={{ padding: '4px 9px', fontSize: 11 }} onClick={() => setTab('pets')}>
+                  選守護靈
+                </button>
+                <button className="mc-btn" style={{ padding: '4px 9px', fontSize: 11 }} onClick={() => setTab('eggs')}>
+                  孵金蛋
+                </button>
+              </div>
+            </div>
+
             {/* Launch Button */}
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
               <button
@@ -919,6 +993,24 @@ export const LobbyScreen: React.FC<Props> = ({
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === 'relics' && (
+          <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+            <RelicsPanel profile={profile} onProfileUpdate={onProfileUpdate} />
+          </div>
+        )}
+
+        {tab === 'pets' && (
+          <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+            <PetsPanel profile={profile} onProfileUpdate={onProfileUpdate} />
+          </div>
+        )}
+
+        {tab === 'eggs' && (
+          <div style={{ maxWidth: 1020, margin: '0 auto' }}>
+            <GoldenEggsPanel profile={profile} onProfileUpdate={onProfileUpdate} />
           </div>
         )}
 

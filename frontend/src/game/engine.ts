@@ -9,9 +9,11 @@ import {
   DEVIL_PACTS,
   ELEMENT_SETS,
   ELITE_AFFIX_META,
+  EMPTY_GOLDEN_EGG_STATS,
   getCalamityGoldMult,
   getDifficultyDef,
   getPairSynergy,
+  getPetEvoStage,
   getWeaponMaxLevel,
   HIDDEN_SECRETS,
   ITEM_IDS,
@@ -19,6 +21,7 @@ import {
   MAP_LAYOUTS,
   MAX_WEAPON_SLOTS,
   MINI_BOSS_INTERVAL_SECONDS,
+  PETS,
   STAGE_DURATION_SECONDS,
   STAGES,
   WEAPONS,
@@ -41,13 +44,16 @@ import {
   DevilPactId,
   DifficultyTier,
   EliteAffix,
+  GoldenEggStats,
   HiddenSecretId,
   HudSnapshot,
   ItemId,
   LevelUpChoice,
   MapLayoutChoice,
   MapLayoutId,
+  PetId,
   PlayerUpgrades,
+  RelicId,
   Season,
   SerializableMidRunState,
   SkinId,
@@ -121,6 +127,8 @@ interface Enemy {
   goldChance: number;
   shootTimer: number;
   slowTimer: number;
+  burnTimer?: number;
+  burnDps?: number;
   hurtTimer: number;
   walkPhase: number;
   facingRight: boolean;
@@ -593,6 +601,25 @@ export class GameEngine {
   private deathBombs: DeathBomb[] = [];
   private formationIndex = 0;
 
+  // 5/7/8 Meta-Progression Systems: Tarot Relics, Guardian Pet & Golden Eggs
+  private equippedRelics = new Set<RelicId>();
+  private equippedPet: PetId | '' = '';
+  private petLevel = 0;
+  private goldenEggs: GoldenEggStats = { ...EMPTY_GOLDEN_EGG_STATS };
+  private petX = 48;
+  private petY = -20;
+  private petBobPhase = 0;
+  private petActionTimer = 2.8;
+  private dragonShieldTimer = 20;
+  private miniBossKills = 0;
+  private shieldCharges = 0;
+  private aegisTimer = 30;
+  private thunderRelicTimer = 1.8;
+  private springRelicHealTimer = 15;
+  private vampiricKillCounter = 0;
+  private isPlayerMoving = false;
+  private petBeams: { x1: number; y1: number; x2: number; y2: number; color: string; life: number; maxLife: number }[] = [];
+
   constructor(
     canvas: HTMLCanvasElement,
     config: {
@@ -601,6 +628,10 @@ export class GameEngine {
       partnerId: CharacterId;
       difficultyTier?: DifficultyTier;
       calamities?: CalamityId[];
+      equippedRelics?: RelicId[];
+      equippedPet?: PetId | '';
+      petLevel?: number;
+      goldenEggs?: GoldenEggStats;
       skinId?: SkinId;
       partnerSkinId?: SkinId;
       mapLayout?: MapLayoutChoice;
@@ -620,6 +651,10 @@ export class GameEngine {
     this.partnerId = config.restoredState ? config.restoredState.partnerId : config.partnerId;
     this.difficultyTier = config.restoredState?.difficultyTier ?? config.difficultyTier ?? 1;
     this.activeCalamities = new Set(config.restoredState?.calamities ?? config.calamities ?? []);
+    this.equippedRelics = new Set(config.restoredState?.equippedRelics ?? config.equippedRelics ?? []);
+    this.equippedPet = config.restoredState?.equippedPet ?? config.equippedPet ?? '';
+    this.petLevel = config.restoredState?.petLevel ?? config.petLevel ?? 0;
+    this.goldenEggs = { ...EMPTY_GOLDEN_EGG_STATS, ...(config.goldenEggs ?? {}) };
     this.skinId = config.restoredState?.skinId ?? config.skinId ?? 'classic';
     this.partnerSkinId = config.restoredState?.partnerSkinId ?? config.partnerSkinId ?? 'classic';
     this.upgrades = config.upgrades;
@@ -1145,11 +1180,30 @@ export class GameEngine {
     this.playerY = spawnY;
     this.partnerX = spawnX - 48;
     this.partnerY = spawnY + 20;
+    this.petX = spawnX + 48;
+    this.petY = spawnY - 22;
 
     const charBaseHp = CHARACTERS[this.characterId]?.baseHp ?? 10;
-    const baseMaxHp = charBaseHp + (this.upgrades.max_hp || 0) + (this.synergy.id === 'parents_might' ? 3 : 0);
+    const eggHpBonus = Math.floor(this.goldenEggs.hpBonus || 0);
+    const relicHpBonus = this.hasRelic('aegis_fortress') ? 3 : 0;
+    const baseMaxHp =
+      charBaseHp +
+      (this.upgrades.max_hp || 0) +
+      eggHpBonus +
+      relicHpBonus +
+      (this.synergy.id === 'parents_might' ? 3 : 0);
     this.maxHp = baseMaxHp;
     this.hp = baseMaxHp;
+    this.shieldCharges =
+      (this.hasRelic('aegis_fortress') ? 1 : 0) +
+      (this.equippedPet === 'golden_dragon' && this.petLevel > 0 ? 1 : 0);
+    this.miniBossKills = 0;
+    this.aegisTimer = 30;
+    this.thunderRelicTimer = 1.8;
+    this.springRelicHealTimer = 15;
+    this.vampiricKillCounter = 0;
+    this.petActionTimer = 2.4;
+    this.dragonShieldTimer = Math.max(16, 42 - this.petLevel * 2);
     if (this.synergy.id === 'parents_might') {
       this.invincibleTimer = Math.max(this.invincibleTimer, 4.0);
     }
@@ -1173,7 +1227,7 @@ export class GameEngine {
     this.items = [null, null, null];
     this.ultCooldown = 0;
     this.revivesLeft = Math.min(3, Math.max(0, this.upgrades.revive_count || 0));
-    this.rerollsLeft = 3;
+    this.rerollsLeft = 3 + (this.hasRelic('magnet_king') ? 3 : 0);
     this.collectedSecrets.clear();
     this.explodedBarrels.clear();
     this.activePacts.clear();
@@ -1203,12 +1257,24 @@ export class GameEngine {
     return this.activeCalamities.has(id);
   }
 
+  private hasRelic(id: RelicId): boolean {
+    return this.equippedRelics.has(id);
+  }
+
   private getMaxWeaponSlots(): number {
     return this.hasCalamity('four_slots') ? 4 : MAX_WEAPON_SLOTS;
   }
 
   private getTotalGoldMult(): number {
-    return getDifficultyDef(this.difficultyTier).goldMult * getCalamityGoldMult(Array.from(this.activeCalamities));
+    let mult =
+      getDifficultyDef(this.difficultyTier).goldMult *
+      getCalamityGoldMult(Array.from(this.activeCalamities));
+    const eggGold = (this.goldenEggs.goldPct || 0) / 100;
+    const petGold = this.equippedPet === 'lucky_shiba' && this.petLevel > 0 ? this.petLevel * 0.08 : 0;
+    const autumnRelic =
+      this.hasRelic('four_seasons') && this.getSeasonAt(this.playerX, this.playerY) === 'autumn' ? 0.5 : 0;
+    mult *= 1 + eggGold + petGold + autumnRelic;
+    return mult;
   }
 
   private restoreState(s: SerializableMidRunState) {
@@ -1216,6 +1282,10 @@ export class GameEngine {
     this.playerY = s.playerY;
     this.partnerX = s.partnerX;
     this.partnerY = s.partnerY;
+    this.petX = s.playerX + 48;
+    this.petY = s.playerY - 22;
+    this.miniBossKills = s.miniBossKills ?? 0;
+    this.shieldCharges = s.shieldCharges ?? 0;
     this.hp = s.hp;
     this.maxHp = s.maxHp;
     this.level = s.level;
@@ -1263,6 +1333,11 @@ export class GameEngine {
       stageId: this.stageId,
       difficultyTier: this.difficultyTier,
       calamities: Array.from(this.activeCalamities),
+      equippedRelics: Array.from(this.equippedRelics),
+      equippedPet: this.equippedPet,
+      petLevel: this.petLevel,
+      miniBossKills: this.miniBossKills,
+      shieldCharges: this.shieldCharges,
       characterId: this.characterId,
       partnerId: this.partnerId,
       skinId: this.skinId,
@@ -1984,7 +2059,20 @@ export class GameEngine {
       const emptySlots = Math.max(0, this.getMaxWeaponSlots() - this.weapons.length);
       mult *= Math.max(0.45, 1 - emptySlots * 0.12);
     }
-    return mult;
+    if (this.hasRelic('chrono_weaver')) mult *= 0.78;
+    if (this.hasRelic('berserk_heart')) {
+      const missingHp = Math.max(0, this.maxHp - this.hp);
+      mult *= Math.max(0.55, 1 - missingHp * 0.06);
+    }
+    if (this.hasRelic('four_seasons') && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
+      mult *= 0.74;
+    }
+    if (this.equippedPet === 'star_owl' && this.petLevel > 0) {
+      mult *= Math.max(0.75, 1 - this.petLevel * 0.015);
+    }
+    const eggCd = Math.min(45, this.goldenEggs.cooldownPct || 0);
+    if (eggCd > 0) mult *= 1 - eggCd / 100;
+    return Math.max(0.28, mult);
   }
 
   private getAreaMult(): number {
@@ -1992,6 +2080,7 @@ export class GameEngine {
     if (this.getElementTier('blast') >= 2) mult *= 1.25;
     if (this.hasPact('chaos_swarm')) mult *= 1.4;
     if (this.activeWeather?.season === 'spring') mult *= 1.18;
+    if (this.hasRelic('titan_aoe')) mult *= 1.35;
     return mult;
   }
 
@@ -2003,9 +2092,23 @@ export class GameEngine {
     return mult;
   }
 
+  private getCritChance(): number {
+    let crit = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
+    if (this.hasPact('blood_frenzy')) crit += 0.25;
+    if (this.hasRelic('crit_overlord')) crit += 0.25;
+    if (this.equippedPet === 'golden_dragon' && this.petLevel > 0) crit += this.petLevel * 0.015;
+    crit += Math.min(75, this.goldenEggs.critPct || 0) / 100;
+    return Math.min(0.95, crit);
+  }
+
   private getAttackMult(): number {
     const baseAtk = (CHARACTERS[this.characterId]?.baseAttackPct ?? 100) / 100;
-    let mult = baseAtk + Math.min(10, this.upgrades.attack || 0) * 0.01 + this.secretAtkBonus + this.merchantAtkBonus;
+    let mult =
+      baseAtk +
+      Math.min(10, this.upgrades.attack || 0) * 0.01 +
+      (this.goldenEggs.attackPct || 0) / 100 +
+      this.secretAtkBonus +
+      this.merchantAtkBonus;
     if (this.characterId === 'uncle_ashe' && this.getSeasonAt(this.playerX, this.playerY) === 'winter') {
       mult += 0.1;
     }
@@ -2020,6 +2123,16 @@ export class GameEngine {
     if (this.hasPact('lone_wolf')) {
       const emptySlots = Math.max(0, this.getMaxWeaponSlots() - this.weapons.length);
       mult += emptySlots * 0.3;
+    }
+    // Tarot Relics & Guardian Pet
+    if (this.equippedPet === 'golden_dragon' && this.petLevel > 0) mult += this.petLevel * 0.04;
+    if (this.hasRelic('berserk_heart')) mult += Math.max(0, this.maxHp - this.hp) * 0.18;
+    if (this.hasRelic('gale_stride') && this.isPlayerMoving) mult += 0.3;
+    if (this.hasRelic('four_seasons') && this.getSeasonAt(this.playerX, this.playerY) === 'summer') {
+      mult += 0.35;
+    }
+    if (this.hasRelic('lone_wolf') && this.weapons.length <= 3) {
+      mult *= 2.2;
     }
     return mult;
   }
@@ -2037,17 +2150,28 @@ export class GameEngine {
     if (this.nearCampfireBuff && this.characterId === 'uncle_ashe') charMult += 0.1;
     if (this.partnerId === 'uncle_jianda') charMult += 0.05;
     if (this.synergy.id === 'uncle_nephew') charMult += 0.08;
+    if (this.hasRelic('gale_stride')) charMult += 0.25;
+    charMult += Math.min(60, this.goldenEggs.moveSpeedPct || 0) / 100;
     return 225 * (1 + Math.min(15, this.upgrades.move_speed || 0) * 0.01) * charMult;
   }
 
   private getPickupRadius(): number {
-    return 98 * (1 + (this.upgrades.pickup_range || 0) * 0.15);
+    let rad = 98 * (1 + (this.upgrades.pickup_range || 0) * 0.15);
+    if (this.hasRelic('magnet_king')) rad *= 2.2;
+    if (this.equippedPet === 'salmon_spirit' && this.petLevel > 0) {
+      rad *= 1 + this.petLevel * 0.12;
+    }
+    return rad;
   }
 
   private getXpMult(): number {
     const partnerBonus = this.partnerId === 'lin_salmon' ? 0.1 : 0;
     const synBonus = this.synergy.id === 'family_outing' ? 0.15 : 0;
-    const base = 1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus + synBonus;
+    const relicBonus = this.hasRelic('magnet_king') ? 0.35 : 0;
+    const petBonus = this.equippedPet === 'star_owl' && this.petLevel > 0 ? this.petLevel * 0.06 : 0;
+    const eggBonus = (this.goldenEggs.xpPct || 0) / 100;
+    const base =
+      1 + (this.upgrades.xp_gain || 0) * 0.1 + partnerBonus + this.secretXpBonus + synBonus + relicBonus + petBonus + eggBonus;
     return this.hasPact('chaos_swarm') ? base * 2 : base;
   }
 
@@ -2263,10 +2387,13 @@ export class GameEngine {
       if (this.bannerTimer <= 0) this.bannerMessage = null;
     }
     if (this.hurtIFrames > 0) this.hurtIFrames -= dt;
-    if (this.ultCooldown > 0) this.ultCooldown = Math.max(0, this.ultCooldown - dt);
+    if (this.ultCooldown > 0) {
+      this.ultCooldown = Math.max(0, this.ultCooldown - dt * (this.hasRelic('twin_bond') ? 1.35 : 1));
+    }
     if (this.cryingAnimTimer > 0) this.cryingAnimTimer -= dt;
-    if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
-    if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+    const buffDecay = this.hasRelic('chrono_weaver') ? dt / 1.45 : dt;
+    if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - buffDecay);
+    if (this.freezeTimer > 0) this.freezeTimer = Math.max(0, this.freezeTimer - buffDecay);
 
     // Dynamic Seasonal BGM switching when exploring into a new season!
     const curSeason = this.getSeasonAt(this.playerX, this.playerY);
@@ -2358,6 +2485,7 @@ export class GameEngine {
     this.updateHiddenSecrets(dt);
     this.updateCharacterPassive(dt);
     this.updatePartner(dt);
+    this.updateRelicsAndPet(dt);
     this.updateWeapons(dt);
     this.updateDelayedVolleys(dt);
     this.updateOrbitalsAndAura(dt);
@@ -2445,6 +2573,7 @@ export class GameEngine {
       dx = this.joyDx;
       dy = this.joyDy;
     }
+    this.isPlayerMoving = this.playerDashTimer > 0 || Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05;
 
     // Spring Jump-Pad smooth invulnerable vault glide!
     if (this.playerDashTimer > 0) {
@@ -2516,6 +2645,14 @@ export class GameEngine {
     this.playerY += shiftY;
     this.partnerX += shiftX;
     this.partnerY += shiftY;
+    this.petX += shiftX;
+    this.petY += shiftY;
+    for (const bm of this.petBeams) {
+      bm.x1 += shiftX;
+      bm.y1 += shiftY;
+      bm.x2 += shiftX;
+      bm.y2 += shiftY;
+    }
     this.spawnSafeX += shiftX;
     this.spawnSafeY += shiftY;
     for (const e of this.enemies) {
@@ -2990,12 +3127,13 @@ export class GameEngine {
       this.partnerWalkPhase += dt * 10;
     }
 
-    this.partnerAttackTimer -= dt;
+    const twinBond = this.hasRelic('twin_bond');
+    this.partnerAttackTimer -= dt * (twinBond ? 1.35 : 1);
     if (this.partnerAttackTimer <= 0) {
-      const target = this.findNearestEnemy(this.partnerX, this.partnerY, 400);
+      const target = this.findNearestEnemy(this.partnerX, this.partnerY, 440);
       if (target) {
         const ang = Math.atan2(target.y - this.partnerY, target.x - this.partnerX);
-        const dmg = Math.round((16 + this.level * 2.2) * this.getAttackMult());
+        const dmg = Math.round((16 + this.level * 2.2) * this.getAttackMult() * (twinBond ? 1.8 : 1));
         this.projectiles.push({
           x: this.partnerX,
           y: this.partnerY,
@@ -3007,7 +3145,7 @@ export class GameEngine {
           accentColor: CHARACTERS[this.partnerId].accentColor,
           life: 1.0,
           maxLife: 1.0,
-          pierce: 2,
+          pierce: twinBond ? 3 : 2,
           hitIds: new Set(),
           kind: this.partnerId === 'lin_salmon' ? 'missile' : 'arrow',
           homing: this.partnerId === 'lin_salmon',
@@ -3156,6 +3294,300 @@ export class GameEngine {
           });
         }
         this.partnerPassiveTimer = 7.5;
+      }
+    }
+  }
+
+  private updateRelicsAndPet(dt: number) {
+    // Decay pet laser/starlight beams
+    if (this.petBeams.length > 0) {
+      this.petBeams = this.petBeams.filter((b) => {
+        b.life -= dt;
+        return b.life > 0;
+      });
+    }
+
+    // === #5 Tarot Relic Periodic Effects ===
+    // XI. Aegis Fortress: +1 free shield every 30s (up to 3 charges)
+    if (this.hasRelic('aegis_fortress')) {
+      this.aegisTimer -= dt;
+      if (this.aegisTimer <= 0) {
+        this.aegisTimer = 30;
+        if (this.shieldCharges < 3) {
+          this.shieldCharges += 1;
+          this.shockwaves.push({
+            x: this.playerX,
+            y: this.playerY,
+            radius: 12,
+            maxRadius: 95,
+            color: '#60a5fa',
+            life: 0.35,
+            maxLife: 0.35,
+          });
+          this.addFloatingText(this.playerX, this.playerY - 34, '🛡️ 鐵壁護盾 +1', '#93c5fd', 14);
+        }
+      }
+    }
+
+    // XII. Thunder Lord: every 1.8s strike 3 random nearby enemies with guaranteed crit lightning!
+    if (this.hasRelic('thunder_lord')) {
+      this.thunderRelicTimer -= dt;
+      if (this.thunderRelicTimer <= 0) {
+        this.thunderRelicTimer = 1.8;
+        const candidates = this.enemies.filter(
+          (e) => e.hp > 0 && Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 480
+        );
+        if (candidates.length > 0) {
+          const strikes = Math.min(3, candidates.length);
+          const boltDmg = Math.round((55 + this.level * 9) * this.getAttackMult() * 1.65);
+          for (let i = 0; i < strikes; i++) {
+            const idx = Math.floor(Math.random() * candidates.length);
+            const target = candidates.splice(idx, 1)[0];
+            this.damageEnemy(target, boltDmg, '#fde047', { heavy: true });
+            this.petBeams.push({
+              x1: target.x + (Math.random() - 0.5) * 24,
+              y1: target.y - 260,
+              x2: target.x,
+              y2: target.y,
+              color: '#fde047',
+              life: 0.24,
+              maxLife: 0.24,
+            });
+            this.shockwaves.push({
+              x: target.x,
+              y: target.y,
+              radius: 8,
+              maxRadius: 58,
+              color: '#fde047',
+              life: 0.24,
+              maxLife: 0.24,
+            });
+          }
+          soundEngine.playHit(true, true);
+        }
+      }
+    }
+
+    // XIV. Four Seasons Traveler: Spring heals +1 HP every 15s
+    if (this.hasRelic('four_seasons') && this.getSeasonAt(this.playerX, this.playerY) === 'spring') {
+      this.springRelicHealTimer -= dt;
+      if (this.springRelicHealTimer <= 0) {
+        this.springRelicHealTimer = 15;
+        if (!this.hasCalamity('no_healing') && this.hp < this.maxHp) {
+          this.hp = Math.min(this.maxHp, this.hp + 1);
+          this.addFloatingText(this.playerX, this.playerY - 34, '🌸 春季祝福 +1♥', '#f472b6', 14);
+        }
+      }
+    }
+
+    // === #7 Guardian Pet Follow & Active Skills ===
+    if (!this.equippedPet || this.petLevel <= 0) return;
+    const lv = this.petLevel;
+    this.petBobPhase += dt * 4.2;
+
+    // Smooth orbit on the opposite flank from the AI partner
+    const orbitAng = -this.elapsedSeconds * 1.35 + Math.PI * 0.7;
+    const targetX = this.playerX + Math.cos(orbitAng) * 56;
+    const targetY = this.playerY + Math.sin(orbitAng) * 44 - 8;
+    const pdx = targetX - this.petX;
+    const pdy = targetY - this.petY;
+    const pdist = Math.hypot(pdx, pdy);
+    if (pdist > 2) {
+      const pSpd = Math.max(260, this.getMoveSpeed() * 1.35);
+      const step = Math.min(pdist, pSpd * dt);
+      this.petX += (pdx / pdist) * step;
+      this.petY += (pdy / pdist) * step;
+    }
+
+    // Frost Penguin passive chill aura (slows close melee enemies!)
+    if (this.equippedPet === 'frost_penguin') {
+      for (const e of this.enemies) {
+        if (e.hp > 0 && Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 165) {
+          e.slowTimer = Math.max(e.slowTimer, 0.4);
+        }
+      }
+    }
+
+    // Golden Dragon periodic Dragon Scale Shield!
+    if (this.equippedPet === 'golden_dragon') {
+      this.dragonShieldTimer -= dt;
+      if (this.dragonShieldTimer <= 0) {
+        this.dragonShieldTimer = Math.max(16, 42 - lv * 2);
+        if (this.shieldCharges < 3) {
+          this.shieldCharges += 1;
+          this.shockwaves.push({
+            x: this.playerX,
+            y: this.playerY,
+            radius: 12,
+            maxRadius: 110,
+            color: '#f59e0b',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+          this.addFloatingText(this.petX, this.petY - 22, '🐉 龍鱗護盾 +1', '#fde68a', 14);
+        }
+      }
+    }
+
+    this.petActionTimer -= dt;
+    if (this.petActionTimer > 0) return;
+
+    if (this.equippedPet === 'salmon_spirit') {
+      // Healing aqua wave + XP pull!
+      this.petActionTimer = Math.max(7.5, 16 - lv * 0.7);
+      if (!this.hasCalamity('no_healing') && this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+        this.addFloatingText(this.petX, this.petY - 22, '🐟 治癒水波 +1♥', '#fed7aa', 14);
+      } else if (this.shieldCharges < 3) {
+        this.shieldCharges += 1;
+        this.addFloatingText(this.petX, this.petY - 22, '🐟 鮭靈水盾 +1', '#7dd3fc', 14);
+      }
+      for (const pk of this.pickups) {
+        if (pk.kind === 'xp' && Math.hypot(pk.x - this.playerX, pk.y - this.playerY) <= 360 + lv * 25) {
+          pk.magnetized = true;
+        }
+      }
+      this.shockwaves.push({
+        x: this.petX,
+        y: this.petY,
+        radius: 10,
+        maxRadius: 140,
+        color: '#38bdf8',
+        life: 0.42,
+        maxLife: 0.42,
+      });
+    } else if (this.equippedPet === 'lucky_shiba') {
+      // Magnetize all gold on map + dig up golden bone bag!
+      this.petActionTimer = Math.max(5.5, 11 - lv * 0.5);
+      for (const pk of this.pickups) {
+        if (pk.kind === 'gold') pk.magnetized = true;
+      }
+      const bonus = Math.round((20 + lv * 12) * this.getTotalGoldMult());
+      this.gold += bonus;
+      soundEngine.playCoin();
+      this.spawnBurst(this.petX, this.petY, '#facc15', 12);
+      this.addFloatingText(this.petX, this.petY - 22, `🐕 挖出金骨 +${bonus}G!`, '#fde047', 14);
+    } else if (this.equippedPet === 'mecha_dino') {
+      // Prioritize Dino > MiniBoss > Elite > nearest enemy, fire piercing plasma beam!
+      this.petActionTimer = Math.max(1.35, 3.2 - lv * 0.16);
+      let best: Enemy | null = null;
+      let bestScore = -1;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - this.petX, e.y - this.petY);
+        if (d > 540) continue;
+        const prio = e.isDino ? 10000 : e.isMiniBoss ? 5000 : e.isElite ? 1200 : 100;
+        const sc = prio - d;
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = e;
+        }
+      }
+      if (best) {
+        const dmg = Math.round((75 + lv * 42) * this.getAttackMult());
+        this.damageEnemy(best, dmg, '#34d399', { heavy: true });
+        this.petBeams.push({
+          x1: this.petX,
+          y1: this.petY,
+          x2: best.x,
+          y2: best.y,
+          color: '#34d399',
+          life: 0.25,
+          maxLife: 0.25,
+        });
+        this.spawnBurst(best.x, best.y, '#6ee7b7', 10);
+      } else {
+        this.petActionTimer = 0.5;
+      }
+    } else if (this.equippedPet === 'frost_penguin') {
+      // Polar Frost Ring: AoE ice dmg + 2.2s chill/freeze!
+      this.petActionTimer = Math.max(3.2, 6.5 - lv * 0.3);
+      const rad = (155 + lv * 12) * this.getAreaMult();
+      const dmg = Math.round((40 + lv * 18) * this.getAttackMult());
+      let hitAny = false;
+      for (const e of this.enemies) {
+        if (e.hp > 0 && Math.hypot(e.x - this.playerX, e.y - this.playerY) <= rad) {
+          this.damageEnemy(e, dmg, '#38bdf8');
+          e.slowTimer = Math.max(e.slowTimer, 2.2 + lv * 0.15);
+          hitAny = true;
+        }
+      }
+      if (hitAny) {
+        soundEngine.playFreeze();
+        this.shockwaves.push({
+          x: this.playerX,
+          y: this.playerY,
+          radius: 16,
+          maxRadius: rad,
+          color: '#38bdf8',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.addFloatingText(this.petX, this.petY - 22, '🐧 極寒冰環！', '#bae6fd', 13);
+      } else {
+        this.petActionTimer = 0.8;
+      }
+    } else if (this.equippedPet === 'star_owl') {
+      // Starlight beams hitting random nearby enemies!
+      this.petActionTimer = Math.max(2.0, 4.2 - lv * 0.2);
+      const pool = this.enemies.filter(
+        (e) => e.hp > 0 && Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 480
+      );
+      if (pool.length > 0) {
+        const count = Math.min(pool.length, 2 + Math.floor(lv / 3));
+        const dmg = Math.round((52 + lv * 24) * this.getAttackMult());
+        for (let i = 0; i < count; i++) {
+          const idx = Math.floor(Math.random() * pool.length);
+          const target = pool.splice(idx, 1)[0];
+          this.damageEnemy(target, dmg, '#c084fc', { heavy: true });
+          this.petBeams.push({
+            x1: target.x,
+            y1: target.y - 240,
+            x2: target.x,
+            y2: target.y,
+            color: '#c084fc',
+            life: 0.28,
+            maxLife: 0.28,
+          });
+          this.shockwaves.push({
+            x: target.x,
+            y: target.y,
+            radius: 6,
+            maxRadius: 60,
+            color: '#a78bfa',
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+      } else {
+        this.petActionTimer = 0.7;
+      }
+    } else if (this.equippedPet === 'golden_dragon') {
+      // Golden Flame Nova sweeping all nearby enemies!
+      this.petActionTimer = Math.max(2.0, 4.0 - lv * 0.18);
+      const rad = (195 + lv * 12) * this.getAreaMult();
+      const dmg = Math.round((65 + lv * 30) * this.getAttackMult());
+      let hitAny = false;
+      for (const e of this.enemies) {
+        if (e.hp > 0 && Math.hypot(e.x - this.petX, e.y - this.petY) <= rad) {
+          this.damageEnemy(e, dmg, '#f59e0b', { heavy: true });
+          hitAny = true;
+        }
+      }
+      if (hitAny) {
+        this.shockwaves.push({
+          x: this.petX,
+          y: this.petY,
+          radius: 16,
+          maxRadius: rad,
+          color: '#f59e0b',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.spawnBurst(this.petX, this.petY, '#fde047', 14);
+        this.addFloatingText(this.petX, this.petY - 24, '🐉 黃金龍炎！', '#fef08a', 14);
+      } else {
+        this.petActionTimer = 0.7;
       }
     }
   }
@@ -5255,6 +5687,14 @@ export class GameEngine {
       }
       if (e.hurtTimer > 0) e.hurtTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
+      if (e.burnTimer && e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        e.hp -= (e.burnDps || 18) * dt;
+        if (e.hp <= 0) {
+          this.handleEnemyKilled(e);
+          continue;
+        }
+      }
       if (e.hitSquash && e.hitSquash > 0) {
         e.hitSquash = Math.max(0, e.hitSquash - dt * 8.5);
       }
@@ -5650,10 +6090,30 @@ export class GameEngine {
       return;
     }
 
+    // Shield Charges (from Aegis Fortress Relic, Golden Dragon Pet, Vampiric Grail, or Salmon Spirit) absorb hits!
+    if (this.shieldCharges > 0) {
+      this.shieldCharges -= 1;
+      this.hurtIFrames = 1.25;
+      soundEngine.playInvincible();
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 14,
+        maxRadius: 150,
+        color: '#60a5fa',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+      this.addFloatingText(this.playerX, this.playerY - 32, `🛡️ 護盾抵擋！(剩 ${this.shieldCharges})`, '#93c5fd', 16);
+      this.emitHud();
+      return;
+    }
+
     const defPct = this.getDefensePct();
     const dmg = Math.max(1, Math.round(damage));
     this.hp = Math.max(0, this.hp - dmg);
-    const baseIFrames = 0.45 + defPct * 0.022;
+    const aegisMult = this.hasRelic('aegis_fortress') ? 1.6 : 1;
+    const baseIFrames = (0.45 + defPct * 0.022) * aegisMult;
     this.hurtIFrames = this.hasCalamity('brutal_hits') ? baseIFrames * 0.5 : baseIFrames;
     soundEngine.playHurt();
     this.addFloatingText(
@@ -5734,13 +6194,12 @@ export class GameEngine {
     color: string,
     opts?: { hitAngle?: number; knockbackSpeed?: number; heavy?: boolean }
   ) {
-    // 16% base Critical Hit (+15% Brothers Bond, +25% Blood Frenzy Devil Pact!)
-    let critChance = this.synergy.id === 'brothers_bond' ? 0.31 : 0.16;
-    if (this.hasPact('blood_frenzy')) critChance += 0.25;
+    const critChance = this.getCritChance();
     const isCrit = Math.random() < critChance;
     const isHeavy = Boolean(opts?.heavy);
 
-    let dmgMult = isCrit ? 1.65 : 1;
+    const critMult = this.hasRelic('crit_overlord') ? 2.8 : this.goldenEggs.count > 0 ? 2.0 : 1.65;
+    let dmgMult = isCrit ? critMult : 1;
     // ❄️ Ice(2): all hits slow briefly & deal +35% dmg to slowed/frozen enemies!
     if (this.getElementTier('ice') >= 2) {
       if (e.slowTimer > 0 || this.freezeTimer > 0) dmgMult *= 1.35;
@@ -5749,6 +6208,19 @@ export class GameEngine {
     // ☠️ Poison(4): +30% erosion damage to Mini-Bosses & Dinosaurs!
     if (this.getElementTier('poison') >= 4 && (e.isMiniBoss || e.isDino)) {
       dmgMult *= 1.3;
+    }
+    // ⚔️ Tarot II Giant Slayer & 🦖 Mecha Dino Pet vs Elites / Mini-Bosses / Dinosaurs!
+    if (e.isElite || e.isMiniBoss || e.isDino) {
+      if (this.hasRelic('giant_slayer')) dmgMult *= 1.6;
+      if (this.equippedPet === 'mecha_dino' && this.petLevel > 0) {
+        dmgMult *= 1 + this.petLevel * 0.05;
+      }
+    }
+    // ❄️🔥 Tarot V Frost-Fire Symphony: apply both chill slow & burn DoT!
+    if (this.hasRelic('frost_fire')) {
+      e.slowTimer = Math.max(e.slowTimer, 2.0);
+      e.burnTimer = Math.max(e.burnTimer ?? 0, 2.6);
+      e.burnDps = Math.max(e.burnDps ?? 0, Math.round((16 + this.level * 3.5) * this.getAttackMult()));
     }
 
     const finalDmg = Math.max(1, Math.round(amount * dmgMult));
@@ -5790,17 +6262,18 @@ export class GameEngine {
     // Crisp hit impact sparks!
     this.spawnBurst(e.x, e.y, isCrit ? '#fef08a' : isHeavy ? color : '#ffffff', isCrit ? 7 : isHeavy ? 5 : 3);
 
-    // 💥 Blast(4): Critical hits trigger a 115px blast shockwave!
-    if (isCrit && !this.inSetEffect && this.getElementTier('blast') >= 4) {
+    // 💥 Blast(4) & 💎 Crit Overlord: Critical hits trigger AoE splash shockwave!
+    if (isCrit && !this.inSetEffect && (this.getElementTier('blast') >= 4 || this.hasRelic('crit_overlord'))) {
       this.inSetEffect = true;
-      const blastR = 115 * this.getAreaMult();
-      const blastDmg = Math.max(12, Math.round(finalDmg * 0.55));
+      const isBlast4 = this.getElementTier('blast') >= 4;
+      const blastR = (isBlast4 ? 115 : 88) * this.getAreaMult();
+      const blastDmg = Math.max(12, Math.round(finalDmg * (isBlast4 ? 0.55 : 0.42)));
       this.shockwaves.push({
         x: e.x,
         y: e.y,
         radius: 10,
         maxRadius: blastR,
-        color: '#f43f5e',
+        color: isBlast4 ? '#f43f5e' : '#2dd4bf',
         life: 0.28,
         maxLife: 0.28,
       });
@@ -5824,6 +6297,37 @@ export class GameEngine {
 
   private handleEnemyKilled(e: Enemy) {
     this.kills += 1;
+    // 🍷 Tarot VI Vampiric Grail: every 45 kills heal +1 HP (or +1 shield when full!)
+    if (this.hasRelic('vampiric_grail')) {
+      this.vampiricKillCounter += 1;
+      if (this.vampiricKillCounter >= 45) {
+        this.vampiricKillCounter = 0;
+        if (!this.hasCalamity('no_healing') && this.hp < this.maxHp) {
+          this.hp = Math.min(this.maxHp, this.hp + 1);
+          this.addFloatingText(this.playerX, this.playerY - 34, '🍷 吸血聖杯 +1♥', '#fb7185', 14);
+        } else if (this.shieldCharges < 3) {
+          this.shieldCharges += 1;
+          this.addFloatingText(this.playerX, this.playerY - 34, '🍷 血盾充能 +1', '#fda4af', 14);
+        }
+      }
+    }
+    // 💰 Tarot I Golden Rush: 15% extra +25G gold bag, 4% chance heal +1 HP
+    if (this.hasRelic('golden_rush')) {
+      if (Math.random() < 0.15) {
+        const bagVal = Math.round(25 * this.getTotalGoldMult());
+        this.pickups.push({
+          x: e.x + (Math.random() - 0.5) * 18,
+          y: e.y + (Math.random() - 0.5) * 18,
+          kind: 'gold',
+          value: bagVal,
+          bobOffset: Math.random() * 6,
+        });
+      }
+      if (!this.hasCalamity('no_healing') && this.hp < this.maxHp && Math.random() < 0.04) {
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+        this.addFloatingText(this.playerX, this.playerY - 30, '💰 黃金治癒 +1♥', '#fde047', 13);
+      }
+    }
     soundEngine.playKillPop();
     const popColor = e.isDino
       ? '#22c55e'
@@ -5952,8 +6456,9 @@ export class GameEngine {
       return;
     }
 
-    // 2-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest!
+    // 2-Minute Mini-Boss Defeated -> Massive Gold Shower + XP Shower + Golden Weapon Chest + Dino Core!
     if (e.isMiniBoss) {
+      this.miniBossKills += 1;
       soundEngine.playBossChest();
       this.shockwaves.push({
         x: e.x,
@@ -7795,7 +8300,7 @@ export class GameEngine {
       }
     }
 
-    // 9. AI Partner & Main Player (smooth gentle translucency on hurt, zero harsh strobe!)
+    // 9. AI Partner, Guardian Pet & Main Player (smooth gentle translucency on hurt, zero harsh strobe!)
     drawCharacterSprite(
       ctx,
       this.partnerId,
@@ -7806,6 +8311,36 @@ export class GameEngine {
       this.partnerWalkPhase,
       { isPartner: true, skinId: this.partnerSkinId }
     );
+
+    // Draw Pet / Tarot Thunder beams
+    if (this.petBeams.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const bm of this.petBeams) {
+        const a = Math.max(0, bm.life / bm.maxLife);
+        ctx.globalAlpha = a * 0.45;
+        ctx.strokeStyle = bm.color;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(bm.x1, bm.y1);
+        ctx.lineTo(bm.x2, bm.y2);
+        ctx.stroke();
+
+        ctx.globalAlpha = a * 0.95;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(bm.x1, bm.y1);
+        ctx.lineTo(bm.x2, bm.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw Evolving Guardian Pet (#7)
+    if (this.equippedPet && this.petLevel > 0) {
+      this.drawGuardianPet(ctx);
+    }
 
     ctx.save();
     if (this.hurtIFrames > 0) {
@@ -7827,6 +8362,20 @@ export class GameEngine {
       }
     );
     ctx.restore();
+
+    // Energy Shield Ring when shieldCharges > 0
+    if (this.shieldCharges > 0) {
+      ctx.save();
+      const pulse = 26 + Math.sin(this.elapsedSeconds * 5) * 2;
+      ctx.strokeStyle = this.equippedPet === 'golden_dragon' ? 'rgba(250, 204, 21, 0.78)' : 'rgba(96, 165, 250, 0.78)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(this.playerX, this.playerY, pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(96, 165, 250, 0.12)';
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Subtle movement-direction aim chevron when wielding any Knife-style straight-line weapon
     if (this.weapons.some((w) => WEAPONS[w.id]?.pattern === 'knife_line')) {
@@ -8168,6 +8717,91 @@ export class GameEngine {
     ctx.restore();
   }
 
+  private drawGuardianPet(ctx: CanvasRenderingContext2D) {
+    if (!this.equippedPet || this.petLevel <= 0) return;
+    const def = PETS[this.equippedPet];
+    if (!def) return;
+    const evo = getPetEvoStage(this.petLevel);
+    const bob = Math.sin(this.petBobPhase) * 4;
+    const px = this.petX;
+    const py = this.petY + bob;
+    const radius = 12 + evo * 2.5;
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(px, this.petY + 14, radius * 0.85, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Evolution Tier 1+ (Lv.4+): Luminous aura ring
+    if (evo >= 1) {
+      ctx.strokeStyle = def.color;
+      ctx.globalAlpha = 0.45 + Math.sin(this.elapsedSeconds * 4) * 0.15;
+      ctx.lineWidth = evo === 2 ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(px, py, radius + 5 + evo * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Evolution Tier 2 (Lv.8-10): Ethereal golden wings!
+    if (evo === 2) {
+      const flap = Math.sin(this.elapsedSeconds * 8) * 4;
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(px - radius + 2, py);
+      ctx.quadraticCurveTo(px - radius - 14, py - 10 + flap, px - radius - 10, py + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(px + radius - 2, py);
+      ctx.quadraticCurveTo(px + radius + 14, py - 10 + flap, px + radius + 10, py + 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Cute glowing orb body + accent rim
+    ctx.fillStyle = def.color;
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = def.accentColor;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Pet emoji icon centered cleanly
+    ctx.font = `${Math.round(14 + evo * 2.5)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(def.icon, px, py + 1);
+
+    // Evolution Tier 2 (Lv.8-10): Golden Crown on top!
+    if (evo === 2) {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(px - 6, py - radius + 1);
+      ctx.lineTo(px - 5, py - radius - 6);
+      ctx.lineTo(px - 1.5, py - radius - 2);
+      ctx.lineTo(px, py - radius - 8);
+      ctx.lineTo(px + 1.5, py - radius - 2);
+      ctx.lineTo(px + 5, py - radius - 6);
+      ctx.lineTo(px + 6, py - radius + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Compact level tag
+    ctx.font = 'bold 9px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.5;
+    const tag = `Lv.${this.petLevel}`;
+    ctx.strokeText(tag, px, py + radius + 9);
+    ctx.fillText(tag, px, py + radius + 9);
+    ctx.restore();
+  }
+
   private emitHud() {
     const dinos = this.enemies.filter((e) => e.isDino);
     const totalDinoHp = dinos.reduce((sum, d) => sum + Math.max(0, Math.round(d.hp)), 0);
@@ -8225,6 +8859,13 @@ export class GameEngine {
       devilAltarChoices: this.devilAltarChoices ? [...this.devilAltarChoices] : null,
       activeCalamities: Array.from(this.activeCalamities),
       maxWeaponSlots: this.getMaxWeaponSlots(),
+      miniBossKills: this.miniBossKills,
+      equippedRelics: Array.from(this.equippedRelics),
+      equippedPet: this.equippedPet,
+      petLevel: this.petLevel,
+      shieldCharges: this.shieldCharges,
+      goldenEggCount: this.goldenEggs.count,
+      critPct: Math.round(this.getCritChance() * 100),
     });
   }
 }

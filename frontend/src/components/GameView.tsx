@@ -9,9 +9,12 @@ import {
   findSuperFusionResult,
   getCharacterSkinName,
   getDifficultyDef,
+  getGoldenEggsForChar,
   ITEMS,
   MAX_BASE_WEAPON_LEVEL,
   MAX_WEAPON_SLOTS,
+  PETS,
+  RELICS,
   SKINS,
   STAGE_DURATION_SECONDS,
   STAGES,
@@ -122,10 +125,16 @@ export const GameView: React.FC<Props> = ({
     resize();
     window.addEventListener('resize', resize);
 
+    const activePet = profile.equipped_pet ?? '';
+    const activePetLv = activePet ? profile.pet_levels?.[activePet] ?? 0 : 0;
     const engine = new GameEngine(canvas, {
       stageId: actualStageId,
       difficultyTier: actualDifficulty,
       calamities: actualCalamities,
+      equippedRelics: profile.equipped_relics ?? [],
+      equippedPet: activePet,
+      petLevel: activePetLv,
+      goldenEggs: getGoldenEggsForChar(profile, actualCharId),
       characterId: actualCharId,
       partnerId: actualPartnerId,
       skinId: actualSkinId,
@@ -199,6 +208,8 @@ export const GameView: React.FC<Props> = ({
         gold_earned: hud.gold,
         cleared: hud.stageCleared,
         killed_dino: hud.dinoKilled,
+        mini_boss_kills: hud.miniBossKills,
+        calamity_count: hud.activeCalamities.length,
         discovered_weapons: hud.discoveredWeapons,
       });
       if (updated.awarded_skin) {
@@ -384,6 +395,48 @@ export const GameView: React.FC<Props> = ({
                       }}
                     >
                       😈x{hud.activePacts.length}
+                    </span>
+                  )}
+                  {hud.shieldCharges > 0 && (
+                    <span
+                      title="護盾層數（抵擋傷害）"
+                      style={{
+                        color: '#93c5fd',
+                        fontWeight: 900,
+                        padding: '0 3px',
+                        background: 'rgba(30, 58, 138, 0.85)',
+                        border: '1px solid #60a5fa',
+                      }}
+                    >
+                      🛡️x{hud.shieldCharges}
+                    </span>
+                  )}
+                  {hud.equippedPet && PETS[hud.equippedPet] && (
+                    <span
+                      title={`守護靈：${PETS[hud.equippedPet].name} Lv.${hud.petLevel}`}
+                      style={{
+                        color: PETS[hud.equippedPet].accentColor,
+                        fontWeight: 900,
+                        padding: '0 3px',
+                        background: 'rgba(15, 23, 42, 0.85)',
+                        border: `1px solid ${PETS[hud.equippedPet].color}`,
+                      }}
+                    >
+                      {PETS[hud.equippedPet].icon}Lv{hud.petLevel}
+                    </span>
+                  )}
+                  {hud.equippedRelics.length > 0 && (
+                    <span
+                      title={`命運聖物卡：${hud.equippedRelics.map((r) => RELICS[r]?.name).join('、')}`}
+                      style={{
+                        color: '#e9d5ff',
+                        fontWeight: 900,
+                        padding: '0 3px',
+                        background: 'rgba(59, 7, 100, 0.85)',
+                        border: '1px solid #c084fc',
+                      }}
+                    >
+                      {hud.equippedRelics.map((r) => RELICS[r]?.icon ?? '🃏').join('')}
                     </span>
                   )}
                 </div>
@@ -1551,6 +1604,30 @@ export const GameView: React.FC<Props> = ({
                     {getDifficultyDef((hud.difficultyTier + 1) as DifficultyTier).name}】可重玩挑戰！
                   </div>
                 )}
+
+                {(() => {
+                  const estCores =
+                    hud.miniBossKills +
+                    (hud.dinoKilled ? 3 * hud.difficultyTier : 0) +
+                    (hud.stageCleared ? 2 * hud.difficultyTier + hud.activeCalamities.length : 0) ||
+                    (hud.elapsedSeconds >= 180 ? 1 : 0);
+                  if (estCores <= 0) return null;
+                  return (
+                    <div
+                      style={{
+                        color: '#6ee7b7',
+                        background: 'rgba(6, 78, 59, 0.5)',
+                        border: '1px solid #34d399',
+                        padding: '7px 10px',
+                        fontSize: 12.5,
+                        marginBottom: 10,
+                        fontWeight: 900,
+                      }}
+                    >
+                      🧬 本局獲得【恐龍核晶 ×{estCores}】！（可至大廳「金蛋無盡轉生」換取 {estCores * 3} 顆鮭魚金蛋！）
+                    </div>
+                  );
+                })()}
 
                 {hud.stageCleared && (
                   <div

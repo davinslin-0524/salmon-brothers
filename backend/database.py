@@ -68,6 +68,75 @@ SKIN_CONFIG = {
 
 COLLECTIBLE_SKIN_IDS = ["sakura", "crimson", "frost", "cyber", "void", "golden"]
 
+STARTER_RELIC_IDS = ["golden_rush", "giant_slayer", "twin_bond"]
+MAX_EQUIPPED_RELICS = 3
+
+RELIC_COSTS = {
+    "golden_rush": 0,
+    "giant_slayer": 0,
+    "twin_bond": 0,
+    "lone_wolf": 600,
+    "frost_fire": 750,
+    "vampiric_grail": 900,
+    "berserk_heart": 850,
+    "gale_stride": 700,
+    "chrono_weaver": 1000,
+    "titan_aoe": 950,
+    "aegis_fortress": 800,
+    "thunder_lord": 1100,
+    "magnet_king": 650,
+    "four_seasons": 900,
+    "crit_overlord": 1200,
+}
+
+PET_CONFIG = {
+    "salmon_spirit": {"adopt": 300, "upgrade_base": 220, "max_level": 10},
+    "lucky_shiba": {"adopt": 450, "upgrade_base": 260, "max_level": 10},
+    "mecha_dino": {"adopt": 650, "upgrade_base": 300, "max_level": 10},
+    "frost_penguin": {"adopt": 550, "upgrade_base": 260, "max_level": 10},
+    "star_owl": {"adopt": 600, "upgrade_base": 280, "max_level": 10},
+    "golden_dragon": {"adopt": 1200, "upgrade_base": 380, "max_level": 10},
+}
+
+GOLDEN_EGG_GOLD_COST = 2000
+GOLDEN_EGGS_PER_CORE = 3
+
+GOLDEN_EGG_ROLL_TABLE = [
+    ("attackPct", 1.0),
+    ("hpBonus", 0.5),
+    ("moveSpeedPct", 0.8),
+    ("cooldownPct", 0.5),
+    ("goldPct", 2.0),
+    ("xpPct", 1.5),
+    ("critPct", 0.8),
+]
+
+
+def _normalize_relics(raw_unlocked: Optional[List[str]], raw_equipped: Optional[List[str]]):
+    unlocked = [r for r in (raw_unlocked or []) if r in RELIC_COSTS]
+    for starter in STARTER_RELIC_IDS:
+        if starter not in unlocked:
+            unlocked.append(starter)
+    equipped = []
+    for r in (raw_equipped or []):
+        if r in unlocked and r not in equipped and len(equipped) < MAX_EQUIPPED_RELICS:
+            equipped.append(r)
+    return unlocked, equipped
+
+
+def _normalize_egg_entry(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    r = raw or {}
+    return {
+        "count": int(r.get("count", 0)),
+        "attackPct": round(float(r.get("attackPct", 0.0)), 2),
+        "hpBonus": round(float(r.get("hpBonus", 0.0)), 2),
+        "moveSpeedPct": round(float(r.get("moveSpeedPct", 0.0)), 2),
+        "cooldownPct": round(float(r.get("cooldownPct", 0.0)), 2),
+        "goldPct": round(float(r.get("goldPct", 0.0)), 2),
+        "xpPct": round(float(r.get("xpPct", 0.0)), 2),
+        "critPct": round(float(r.get("critPct", 0.0)), 2),
+    }
+
 
 def _normalize_char_skins(
     raw_char_skins: Optional[Dict[str, List[str]]],
@@ -174,6 +243,12 @@ def init_db() -> None:
                 unlocked_skins TEXT NOT NULL DEFAULT '["classic"]',
                 unlocked_char_skins TEXT NOT NULL DEFAULT '{}',
                 equipped_skins TEXT NOT NULL DEFAULT '{}',
+                dino_cores INTEGER NOT NULL DEFAULT 0,
+                unlocked_relics TEXT NOT NULL DEFAULT '["golden_rush","giant_slayer","twin_bond"]',
+                equipped_relics TEXT NOT NULL DEFAULT '[]',
+                pet_levels TEXT NOT NULL DEFAULT '{}',
+                equipped_pet TEXT NOT NULL DEFAULT '',
+                golden_eggs TEXT NOT NULL DEFAULT '{}',
                 total_kills INTEGER NOT NULL DEFAULT 0,
                 total_runs INTEGER NOT NULL DEFAULT 0,
                 dino_kills INTEGER NOT NULL DEFAULT 0,
@@ -217,6 +292,20 @@ def init_db() -> None:
             cur.execute("ALTER TABLE player_saves ADD COLUMN unlocked_char_skins TEXT NOT NULL DEFAULT '{}'")
         if "equipped_skins" not in ps_cols:
             cur.execute("ALTER TABLE player_saves ADD COLUMN equipped_skins TEXT NOT NULL DEFAULT '{}'")
+        if "dino_cores" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN dino_cores INTEGER NOT NULL DEFAULT 0")
+        if "unlocked_relics" not in ps_cols:
+            cur.execute(
+                "ALTER TABLE player_saves ADD COLUMN unlocked_relics TEXT NOT NULL DEFAULT '[\"golden_rush\",\"giant_slayer\",\"twin_bond\"]'"
+            )
+        if "equipped_relics" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN equipped_relics TEXT NOT NULL DEFAULT '[]'")
+        if "pet_levels" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN pet_levels TEXT NOT NULL DEFAULT '{}'")
+        if "equipped_pet" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN equipped_pet TEXT NOT NULL DEFAULT ''")
+        if "golden_eggs" not in ps_cols:
+            cur.execute("ALTER TABLE player_saves ADD COLUMN golden_eggs TEXT NOT NULL DEFAULT '{}'")
 
         cur.execute("PRAGMA table_info(run_records)")
         rr_cols = {row["name"] for row in cur.fetchall()}
@@ -354,15 +443,40 @@ def get_player_profile(user_id: int) -> Dict[str, Any]:
             equipped_skins = json.loads(save["equipped_skins"] or "{}")
             raw_char_skins = json.loads(save["unlocked_char_skins"] or "{}")
             unlocked_char_skins = _normalize_char_skins(raw_char_skins, unlocked_skins, equipped_skins)
+            unlocked_relics, equipped_relics = _normalize_relics(
+                json.loads(save["unlocked_relics"] or "[]"),
+                json.loads(save["equipped_relics"] or "[]"),
+            )
+            raw_pet_levels = json.loads(save["pet_levels"] or "{}")
+            pet_levels = {
+                pid: max(0, min(PET_CONFIG[pid]["max_level"], int(lv)))
+                for pid, lv in raw_pet_levels.items()
+                if pid in PET_CONFIG and int(lv) > 0
+            }
+            equipped_pet = save["equipped_pet"] or ""
+            if equipped_pet and pet_levels.get(equipped_pet, 0) <= 0:
+                equipped_pet = ""
+            raw_eggs = json.loads(save["golden_eggs"] or "{}")
+            golden_eggs = {
+                cid: _normalize_egg_entry(val)
+                for cid, val in raw_eggs.items()
+                if cid in CHARACTER_IDS
+            }
 
             return {
                 "username": u["username"],
                 "gold": save["gold"],
+                "dino_cores": int(save["dino_cores"] or 0),
                 "unlocked_stages": unlocked_stages,
                 "stage_clears": stage_clears,
                 "unlocked_skins": unlocked_skins,
                 "unlocked_char_skins": unlocked_char_skins,
                 "equipped_skins": equipped_skins,
+                "unlocked_relics": unlocked_relics,
+                "equipped_relics": equipped_relics,
+                "pet_levels": pet_levels,
+                "equipped_pet": equipped_pet,
+                "golden_eggs": golden_eggs,
                 "upgrades": upgrades,
                 "discovered_weapons": json.loads(save["discovered_weapons"]),
                 "total_kills": save["total_kills"],
@@ -480,6 +594,189 @@ def equip_skin(user_id: int, character_id: str, skin_id: str) -> Dict[str, Any]:
         return get_player_profile(user_id)
 
 
+def unlock_relic(user_id: int, relic_id: str) -> Dict[str, Any]:
+    if relic_id not in RELIC_COSTS:
+        raise ValueError("未知的聖物卡")
+    cost = RELIC_COSTS[relic_id]
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT gold, unlocked_relics, equipped_relics FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            unlocked, equipped = _normalize_relics(
+                json.loads(row["unlocked_relics"] or "[]"),
+                json.loads(row["equipped_relics"] or "[]"),
+            )
+            if relic_id in unlocked:
+                raise ValueError("已經解鎖過這張命運聖物卡了")
+            if row["gold"] < cost:
+                raise ValueError("金錢不足")
+            unlocked.append(relic_id)
+            if len(equipped) < MAX_EQUIPPED_RELICS:
+                equipped.append(relic_id)
+            new_gold = row["gold"] - cost
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET gold = ?, unlocked_relics = ?, equipped_relics = ?, updated_at = ? WHERE user_id = ?",
+                (new_gold, json.dumps(unlocked), json.dumps(equipped), now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
+def equip_relics(user_id: int, relic_ids: List[str]) -> Dict[str, Any]:
+    if len(relic_ids) > MAX_EQUIPPED_RELICS:
+        raise ValueError(f"最多只能同時裝備 {MAX_EQUIPPED_RELICS} 張聖物卡")
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT unlocked_relics, equipped_relics FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            unlocked, _ = _normalize_relics(
+                json.loads(row["unlocked_relics"] or "[]"),
+                json.loads(row["equipped_relics"] or "[]"),
+            )
+            cleaned: List[str] = []
+            for rid in relic_ids:
+                if rid not in unlocked:
+                    raise ValueError("無法裝備尚未解鎖的聖物卡")
+                if rid not in cleaned:
+                    cleaned.append(rid)
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET equipped_relics = ?, updated_at = ? WHERE user_id = ?",
+                (json.dumps(cleaned), now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
+def upgrade_pet(user_id: int, pet_id: str) -> Dict[str, Any]:
+    if pet_id not in PET_CONFIG:
+        raise ValueError("未知的守護靈寵物")
+    cfg = PET_CONFIG[pet_id]
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT gold, pet_levels, equipped_pet FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            pet_levels = json.loads(row["pet_levels"] or "{}")
+            cur_lv = int(pet_levels.get(pet_id, 0))
+            if cur_lv >= cfg["max_level"]:
+                raise ValueError("此守護靈已達最高進化等級 Lv.10")
+            cost = cfg["adopt"] if cur_lv <= 0 else round(cfg["upgrade_base"] * (1.42 ** (cur_lv - 1)))
+            if row["gold"] < cost:
+                raise ValueError("金錢不足")
+            pet_levels[pet_id] = cur_lv + 1
+            equipped_pet = row["equipped_pet"] or ""
+            if cur_lv == 0 and not equipped_pet:
+                equipped_pet = pet_id
+            new_gold = row["gold"] - cost
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET gold = ?, pet_levels = ?, equipped_pet = ?, updated_at = ? WHERE user_id = ?",
+                (new_gold, json.dumps(pet_levels), equipped_pet, now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
+def equip_pet(user_id: int, pet_id: str) -> Dict[str, Any]:
+    if pet_id and pet_id not in PET_CONFIG:
+        raise ValueError("未知的守護靈寵物")
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT pet_levels FROM player_saves WHERE user_id = ?", (user_id,))
+            row = cur.fetchone()
+            pet_levels = json.loads(row["pet_levels"] or "{}")
+            if pet_id and int(pet_levels.get(pet_id, 0)) <= 0:
+                raise ValueError("尚未領養此守護靈")
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET equipped_pet = ?, updated_at = ? WHERE user_id = ?",
+                (pet_id, now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
+def hatch_golden_eggs(
+    user_id: int, character_id: str, currency: str = "gold", count: int = 1
+) -> Dict[str, Any]:
+    if character_id not in CHARACTER_IDS:
+        raise ValueError("未知的角色")
+    qty = max(1, min(100, int(count)))
+    with _db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "SELECT gold, dino_cores, golden_eggs FROM player_saves WHERE user_id = ?",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            new_gold = int(row["gold"])
+            new_cores = int(row["dino_cores"] or 0)
+            if currency == "core":
+                if new_cores < qty:
+                    raise ValueError("恐龍核晶不足")
+                new_cores -= qty
+                eggs_to_add = qty * GOLDEN_EGGS_PER_CORE
+            else:
+                total_cost = GOLDEN_EGG_GOLD_COST * qty
+                if new_gold < total_cost:
+                    raise ValueError("金錢不足")
+                new_gold -= total_cost
+                eggs_to_add = qty
+
+            all_eggs = json.loads(row["golden_eggs"] or "{}")
+            entry = _normalize_egg_entry(all_eggs.get(character_id))
+            entry["count"] += eggs_to_add
+            for _ in range(eggs_to_add):
+                # Each Golden Egg grants 2 permanent random stat rolls!
+                for _roll in range(2):
+                    stat_key, delta = random.choice(GOLDEN_EGG_ROLL_TABLE)
+                    entry[stat_key] = round(entry[stat_key] + delta, 2)
+            all_eggs[character_id] = entry
+
+            now = datetime.now(timezone.utc).isoformat()
+            cur.execute(
+                "UPDATE player_saves SET gold = ?, dino_cores = ?, golden_eggs = ?, updated_at = ? WHERE user_id = ?",
+                (new_gold, new_cores, json.dumps(all_eggs), now, user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _sync_db_to_gcs()
+        return get_player_profile(user_id)
+
+
 def finish_run(
     user_id: int,
     stage_id: int,
@@ -492,17 +789,27 @@ def finish_run(
     killed_dino: bool,
     discovered_weapons: List[str],
     difficulty_tier: int = 1,
+    mini_boss_kills: int = 0,
+    calamity_count: int = 0,
 ) -> Dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     tier = max(1, min(5, int(difficulty_tier)))
     awarded_skin: Optional[Dict[str, Any]] = None
+    awarded_dino_cores = (
+        max(0, int(mini_boss_kills))
+        + (3 * tier if killed_dino else 0)
+        + ((2 * tier + max(0, int(calamity_count))) if cleared else 0)
+    )
+    if awarded_dino_cores == 0 and survived_seconds >= 180:
+        awarded_dino_cores = 1
+
     with _db_lock:
         conn = get_conn()
         cur = conn.cursor()
         try:
             cur.execute(
                 """
-                SELECT gold, unlocked_stages, stage_clears, unlocked_skins,
+                SELECT gold, dino_cores, unlocked_stages, stage_clears, unlocked_skins,
                        unlocked_char_skins, equipped_skins,
                        discovered_weapons, total_kills, total_runs, dino_kills
                 FROM player_saves WHERE user_id = ?
@@ -511,6 +818,7 @@ def finish_run(
             )
             row = cur.fetchone()
             new_gold = row["gold"] + max(0, gold_earned)
+            new_cores = int(row["dino_cores"] or 0) + awarded_dino_cores
             unlocked = set(json.loads(row["unlocked_stages"]))
             stage_clears = json.loads(row["stage_clears"] or "{}")
             unlocked_skins = json.loads(row["unlocked_skins"] or '["classic"]')
@@ -573,13 +881,14 @@ def finish_run(
             cur.execute(
                 """
                 UPDATE player_saves
-                SET gold = ?, unlocked_stages = ?, stage_clears = ?, unlocked_skins = ?,
+                SET gold = ?, dino_cores = ?, unlocked_stages = ?, stage_clears = ?, unlocked_skins = ?,
                     unlocked_char_skins = ?, discovered_weapons = ?,
                     total_kills = ?, total_runs = ?, dino_kills = ?, updated_at = ?
                 WHERE user_id = ?
                 """,
                 (
                     new_gold,
+                    new_cores,
                     json.dumps(sorted(list(unlocked))),
                     json.dumps(stage_clears),
                     json.dumps(unlocked_skins),
@@ -619,6 +928,7 @@ def finish_run(
         _sync_db_to_gcs()
         profile = get_player_profile(user_id)
         profile["awarded_skin"] = awarded_skin
+        profile["awarded_dino_cores"] = awarded_dino_cores
         return profile
 
 
