@@ -137,3 +137,127 @@ body,
 .fuse-highlight {
   animation: pulseGlow 0.9s infinite ease-in-out;
 }
+
+/* === Responsive Lobby Header & Nav Tabs (Compact 4x2 Grid on Mobile!) === */
+.lobby-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.lobby-title {
+  font-size: 20px;
+  font-weight: 900;
+  color: #facc15;
+  text-shadow: 2px 2px 0 #0c0e14;
+}
+
+.lobby-topbar-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.lobby-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-util-btn {
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+  border-width: 2px !important;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.2), inset -2px -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 #0c0e14 !important;
+}
+
+.lobby-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 18px 4px;
+}
+
+.lobby-nav-btn {
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  border-width: 2px !important;
+  box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.22), inset -2px -2px 0 rgba(0, 0, 0, 0.35), 0 2px 0 #0c0e14 !important;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.lobby-label-short {
+  display: none;
+}
+
+.lobby-label-full {
+  display: inline;
+}
+
+.lobby-content {
+  flex: 1;
+  padding: 16px 20px;
+}
+
+@media (max-width: 640px) {
+  .lobby-topbar {
+    padding: 6px 10px;
+    gap: 5px 8px;
+  }
+
+  .lobby-title {
+    font-size: 15px;
+  }
+
+  .lobby-topbar-stats {
+    gap: 4px 8px;
+    font-size: 11px;
+  }
+
+  .lobby-util-btn {
+    padding: 4px 7px !important;
+    font-size: 11px !important;
+  }
+
+  .lobby-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px 8px 4px;
+  }
+
+  .lobby-nav-btn {
+    width: 100%;
+    padding: 5px 3px !important;
+    font-size: 11px !important;
+    letter-spacing: 0 !important;
+    gap: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lobby-label-short {
+    display: inline;
+  }
+
+  .lobby-label-full {
+    display: none;
+  }
+
+  .lobby-content {
+    padding: 10px 10px 18px;
+  }
+}
+

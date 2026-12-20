@@ -170,123 +170,134 @@ export const LobbyScreen: React.FC<Props> = ({
       }}
     >
       {/* Top Bar */}
-      <div
-        className="mc-panel"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '12px 20px',
-          borderTop: 0,
-          borderLeft: 0,
-          borderRight: 0,
-          flexWrap: 'wrap',
-          gap: 10,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span
-            style={{
-              fontSize: 22,
-              fontWeight: 900,
-              color: '#facc15',
-              textShadow: '2px 2px 0 #0c0e14',
-            }}
-          >
-            鮭魚兄弟雙人成行
-          </span>
-          <span style={{ fontSize: 13, color: '#94a3b8' }}>
-            存檔玩家：<strong style={{ color: '#f8fafc' }}>{profile.username}</strong>
-          </span>
+      <div className="mc-panel lobby-topbar">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flex: '1 1 auto' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+            <span className="lobby-title">鮭魚兄弟雙人成行</span>
+            <span style={{ fontSize: 11.5, color: '#94a3b8' }}>
+              <strong style={{ color: '#f8fafc' }}>{profile.username}</strong>
+            </span>
+          </div>
+          <div className="lobby-topbar-actions">
+            <button
+              className={`mc-btn lobby-util-btn ${bgmMuted ? '' : 'mc-btn-cyan'}`}
+              onClick={() => setBgmMuted(soundEngine.toggleBgm())}
+            >
+              {bgmMuted ? '🎵關' : '🎵開'}
+            </button>
+            <button
+              className={`mc-btn lobby-util-btn ${sfxMuted ? '' : 'mc-btn-green'}`}
+              onClick={() => setSfxMuted(soundEngine.toggleSfx())}
+            >
+              {sfxMuted ? '🔇關' : '🔊開'}
+            </button>
+            <button className="mc-btn lobby-util-btn" onClick={onLogout}>
+              切換
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ color: '#facc15', fontWeight: 900, fontSize: 15 }}>🪙 {profile.gold.toLocaleString()} G</div>
-          <div style={{ color: '#34d399', fontWeight: 900, fontSize: 14 }}>🧬 {profile.dino_cores ?? 0} 核晶</div>
-          <div style={{ color: computeFamilyPower(profile).color, fontWeight: 900, fontSize: 13 }}>
-            🏆 戰力 {computeFamilyPower(profile).score.toLocaleString()}
-          </div>
-          <div style={{ color: '#4ade80', fontSize: 13 }}>擊殺：{profile.total_kills}</div>
-          <div style={{ color: '#f472b6', fontSize: 13 }}>
-            🎨 造型：{totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS}
-          </div>
-          {profile.dino_kills > 0 && (
-            <div style={{ color: '#f87171', fontSize: 13 }}>🦖 屠龍：{profile.dino_kills}</div>
-          )}
-          <button
-            className={`mc-btn ${bgmMuted ? '' : 'mc-btn-cyan'}`}
-            style={{ padding: '6px 10px', fontSize: 12 }}
-            onClick={() => setBgmMuted(soundEngine.toggleBgm())}
-          >
-            {bgmMuted ? '🎵 音樂：關' : '🎵 音樂：開'}
-          </button>
-          <button
-            className={`mc-btn ${sfxMuted ? '' : 'mc-btn-green'}`}
-            style={{ padding: '6px 10px', fontSize: 12 }}
-            onClick={() => setSfxMuted(soundEngine.toggleSfx())}
-          >
-            {sfxMuted ? '🔇 音效：關' : '🔊 音效：開'}
-          </button>
-          <button className="mc-btn" style={{ padding: '6px 12px', fontSize: 12 }} onClick={onLogout}>
-            切換帳號
-          </button>
+        <div className="lobby-topbar-stats">
+          <span style={{ color: '#facc15', fontWeight: 900 }}>🪙 {profile.gold.toLocaleString()}G</span>
+          <span style={{ color: '#34d399', fontWeight: 900 }}>🧬 {profile.dino_cores ?? 0}核晶</span>
+          <span style={{ color: computeFamilyPower(profile).color, fontWeight: 900 }}>
+            🏆 {computeFamilyPower(profile).score.toLocaleString()}
+          </span>
+          <span style={{ color: '#4ade80' }}>殺:{profile.total_kills.toLocaleString()}</span>
+          <span style={{ color: '#f472b6' }}>
+            🎨 {totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS}
+          </span>
+          {profile.dino_kills > 0 && <span style={{ color: '#f87171' }}>🦖 {profile.dino_kills}</span>}
         </div>
       </div>
 
-      {/* Nav Tabs */}
-      <div style={{ display: 'flex', gap: 8, padding: '14px 20px 0', flexWrap: 'wrap' }}>
+      {/* Nav Tabs (Compact 4x2 Grid on Mobile, Slim Flex Row on Desktop) */}
+      <div className="lobby-nav">
         <button
-          className={`mc-btn ${tab === 'play' ? 'mc-btn-green' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'play' ? 'mc-btn-green' : ''}`}
           onClick={() => setTab('play')}
         >
-          ⚔️ 出發冒險
+          <span>⚔️</span>
+          <span className="lobby-label-full">出發冒險</span>
+          <span className="lobby-label-short">冒險</span>
         </button>
         <button
-          className={`mc-btn ${tab === 'relics' ? 'mc-btn-gold' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'relics' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('relics')}
         >
-          🃏 命運聖物卡 ({(profile.equipped_relics ?? []).length}/{MAX_EQUIPPED_RELICS})
+          <span>🃏</span>
+          <span className="lobby-label-full">
+            命運聖物 ({(profile.equipped_relics ?? []).length}/{MAX_EQUIPPED_RELICS})
+          </span>
+          <span className="lobby-label-short">
+            聖物{(profile.equipped_relics ?? []).length}/{MAX_EQUIPPED_RELICS}
+          </span>
         </button>
         <button
-          className={`mc-btn ${tab === 'pets' ? 'mc-btn-cyan' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'pets' ? 'mc-btn-cyan' : ''}`}
           onClick={() => setTab('pets')}
         >
-          🐾 守護靈寵物{profile.equipped_pet && PETS[profile.equipped_pet] ? ` (${PETS[profile.equipped_pet].icon}Lv.${profile.pet_levels?.[profile.equipped_pet] ?? 1})` : ''}
+          <span>🐾</span>
+          <span className="lobby-label-full">
+            守護靈寵物
+            {profile.equipped_pet && PETS[profile.equipped_pet]
+              ? ` (${PETS[profile.equipped_pet].icon}Lv.${profile.pet_levels?.[profile.equipped_pet] ?? 1})`
+              : ''}
+          </span>
+          <span className="lobby-label-short">
+            {profile.equipped_pet && PETS[profile.equipped_pet]
+              ? `Lv.${profile.pet_levels?.[profile.equipped_pet] ?? 1}`
+              : '寵物'}
+          </span>
         </button>
         <button
-          className={`mc-btn ${tab === 'eggs' ? 'mc-btn-gold' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'eggs' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('eggs')}
         >
-          🥚 金蛋無盡轉生 ({computeFamilyPower(profile).totalEggs})
+          <span>🥚</span>
+          <span className="lobby-label-full">金蛋轉生 ({computeFamilyPower(profile).totalEggs})</span>
+          <span className="lobby-label-short">金蛋{computeFamilyPower(profile).totalEggs}</span>
         </button>
         <button
-          className={`mc-btn ${tab === 'shop' ? 'mc-btn-gold' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'shop' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('shop')}
         >
-          🛒 永久成長商店
+          <span>🛒</span>
+          <span className="lobby-label-full">永久成長商店</span>
+          <span className="lobby-label-short">商店</span>
         </button>
         <button
-          className={`mc-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'skins' ? 'mc-btn-gold' : ''}`}
           onClick={() => setTab('skins')}
         >
-          🎨 專屬造型衣櫥 ({totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS})
+          <span>🎨</span>
+          <span className="lobby-label-full">
+            專屬造型 ({totalCollectedSkins}/{TOTAL_COLLECTIBLE_SKINS})
+          </span>
+          <span className="lobby-label-short">
+            造型{totalCollectedSkins}
+          </span>
         </button>
         <button
-          className={`mc-btn ${tab === 'codex' ? 'mc-btn-cyan' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'codex' ? 'mc-btn-cyan' : ''}`}
           onClick={() => setTab('codex')}
         >
-          📖 武器融合圖鑑
+          <span>📖</span>
+          <span className="lobby-label-full">武器融合圖鑑</span>
+          <span className="lobby-label-short">圖鑑</span>
         </button>
         <button
-          className={`mc-btn ${tab === 'records' ? 'mc-btn-cyan' : ''}`}
+          className={`mc-btn lobby-nav-btn ${tab === 'records' ? 'mc-btn-cyan' : ''}`}
           onClick={() => setTab('records')}
         >
-          🏆 歷史戰績
+          <span>🏆</span>
+          <span className="lobby-label-full">歷史戰績</span>
+          <span className="lobby-label-short">戰績</span>
         </button>
       </div>
 
       {/* Main Content */}
-      <div className="mc-scroll" style={{ flex: 1, padding: 20 }}>
+      <div className="mc-scroll lobby-content">
         {tab === 'play' && (
           <div style={{ maxWidth: 1120, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* Mid-run resume banner */}
@@ -761,7 +772,7 @@ export const LobbyScreen: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
               <button
                 className="mc-btn mc-btn-green"
-                style={{ fontSize: 19, padding: '14px 40px', letterSpacing: 1.5 }}
+                style={{ fontSize: 'clamp(14px, 3.6vw, 19px)', padding: '12px 22px', letterSpacing: 1, maxWidth: '100%' }}
                 onClick={() =>
                   onStartGame(
                     selectedStage,
