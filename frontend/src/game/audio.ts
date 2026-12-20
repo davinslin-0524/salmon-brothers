@@ -8,7 +8,14 @@ class SoundEngine {
   public bgmMuted = false;
   private bgmTimer: number | null = null;
   private bgmStep = 0;
+  private nextBgmNoteTime = 0;
   private currentSeason: Season | null = null;
+  private isBossBgm = false;
+  private isLobbyBgm = false;
+  private activeTrack: Season | 'boss' | 'lobby' | null = null;
+  private pulse25: PeriodicWave | null = null;
+  private pulse125: PeriodicWave | null = null;
+  private bgmNoiseBuf: AudioBuffer | null = null;
   private lastSfxTime: Record<string, number> = {};
 
   constructor() {
@@ -20,6 +27,45 @@ class SoundEngine {
     } catch {
       // ignore storage errors
     }
+  }
+
+  public unlockAudio() {
+    const ctx = this.ensureCtx();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (!this.bgmMuted && this.bgmTimer === null) {
+      if (this.isBossBgm) this.startBgmTrack('boss');
+      else if (this.currentSeason) this.startBgmTrack(this.currentSeason);
+      else if (this.isLobbyBgm) this.startBgmTrack('lobby');
+    }
+  }
+
+  private ensureChiptuneWaves(ctx: AudioContext) {
+    if (!this.pulse25) {
+      this.pulse25 = this.createPulseWave(ctx, 0.25);
+    }
+    if (!this.pulse125) {
+      this.pulse125 = this.createPulseWave(ctx, 0.125);
+    }
+    if (!this.bgmNoiseBuf) {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * 0.2));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.bgmNoiseBuf = buf;
+    }
+  }
+
+  private createPulseWave(ctx: AudioContext, duty: number): PeriodicWave {
+    const harmonics = 32;
+    const real = new Float32Array(harmonics);
+    const imag = new Float32Array(harmonics);
+    for (let n = 1; n < harmonics; n++) {
+      real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
+      imag[n] = 0;
+    }
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
   }
 
   private ensureCtx(): AudioContext | null {
@@ -404,10 +450,27 @@ class SoundEngine {
     notes.forEach((n, i) => this.playTone(n, 0.22, 'sawtooth', 0.085, n * 0.9, i * 0.18));
   }
 
-  // === Rich 64-Step 4-Voice Seasonal BGM + Dedicated Epic Boss Battle BGM ===
-  private isBossBgm = false;
+  // === Rich 32-Bar Classic Pixel Town BGM (Lobby + Spring) + Seasonal & Boss Themes ===
+  setLobbyBgm(active: boolean) {
+    this.isLobbyBgm = active;
+    if (!active) {
+      if (this.activeTrack === 'lobby') {
+        this.stopBgm(false);
+      }
+      return;
+    }
+    this.currentSeason = null;
+    this.isBossBgm = false;
+    if (this.bgmMuted) {
+      this.stopBgm(false);
+      return;
+    }
+    if (this.activeTrack === 'lobby' && this.bgmTimer !== null) return;
+    this.startBgmTrack('lobby');
+  }
 
   setSeasonBgm(season: Season) {
+    this.isLobbyBgm = false;
     this.currentSeason = season;
     if (this.isBossBgm) return; // Boss theme takes priority while a Boss is alive!
     if (this.bgmMuted) {
@@ -428,14 +491,274 @@ class SoundEngine {
       this.startBgmTrack('boss');
     } else if (this.currentSeason) {
       this.startBgmTrack(this.currentSeason);
+    } else if (this.isLobbyBgm) {
+      this.startBgmTrack('lobby');
     } else {
       this.stopBgm(false);
     }
   }
 
-  private startBgmTrack(track: Season | 'boss') {
+  private startSunnyVillageBgm(track: 'lobby' | 'spring') {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    this.ensureChiptuneWaves(ctx);
+    const pulse25 = this.pulse25!;
+    const pulse125 = this.pulse125!;
+    const noiseBuf = this.bgmNoiseBuf!;
+
+    // 《陽光新手村 · Sunny Starter Village》 C Major, 126 BPM, 32 bars (512 16th-note steps)
+    const midiToFreq = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+    const leadPhrases: [number, number][] = [
+      // Section A (Bars 1-8): 晨曦村口
+      [72, 3], [74, 1], [76, 2], [79, 2], [84, 4], [83, 2], [79, 2],
+      [81, 3], [79, 1], [76, 2], [74, 2], [79, 6], [0, 2],
+      [76, 3], [74, 1], [72, 2], [76, 2], [81, 4], [79, 2], [76, 2],
+      [74, 4], [76, 2], [79, 2], [76, 6], [0, 2],
+      [77, 3], [79, 1], [81, 2], [84, 2], [81, 4], [79, 2], [77, 2],
+      [76, 3], [74, 1], [72, 2], [76, 2], [79, 6], [0, 2],
+      [74, 2], [76, 2], [77, 2], [79, 2], [81, 4], [77, 2], [74, 2],
+      [79, 6], [76, 2], [74, 4], [0, 2], [71, 1], [74, 1],
+      // Section A' (Bars 9-16): 熱鬧市集
+      [72, 3], [74, 1], [76, 2], [79, 2], [84, 4], [83, 2], [79, 2],
+      [81, 3], [79, 1], [76, 2], [74, 2], [79, 4], [83, 2], [79, 2],
+      [81, 3], [79, 1], [76, 2], [72, 2], [81, 4], [79, 2], [76, 2],
+      [79, 4], [76, 2], [74, 2], [71, 4], [74, 2], [76, 2],
+      [77, 3], [79, 1], [81, 2], [84, 2], [86, 4], [84, 2], [81, 2],
+      [79, 2], [83, 2], [86, 2], [83, 2], [81, 4], [79, 2], [74, 2],
+      [72, 6], [76, 2], [79, 4], [84, 4],
+      [84, 6], [0, 2], [79, 2], [81, 2], [83, 2], [84, 2],
+      // Section B (Bars 17-24): 冒險啟程
+      [81, 6], [84, 2], [81, 4], [77, 4],
+      [79, 6], [83, 2], [86, 4], [83, 4],
+      [79, 3], [76, 1], [79, 2], [83, 2], [84, 4], [83, 2], [79, 2],
+      [81, 6], [76, 2], [72, 4], [76, 4],
+      [77, 3], [79, 1], [81, 2], [77, 2], [74, 4], [77, 2], [81, 2],
+      [79, 3], [81, 1], [83, 2], [79, 2], [74, 4], [79, 4],
+      [84, 6], [83, 2], [79, 4], [76, 4],
+      [82, 4], [81, 2], [79, 2], [76, 4], [79, 2], [84, 2],
+      // Section C (Bars 25-32): 旅店暖燈與重逢
+      [81, 6], [84, 2], [86, 4], [84, 4],
+      [80, 6], [84, 2], [82, 4], [80, 4],
+      [79, 6], [76, 2], [72, 4], [76, 4],
+      [79, 4], [77, 2], [76, 2], [73, 4], [76, 4],
+      [74, 3], [76, 1], [77, 2], [81, 2], [79, 4], [77, 2], [74, 2],
+      [79, 3], [77, 1], [74, 2], [71, 2], [74, 4], [79, 4],
+      [72, 8], [76, 4], [79, 4],
+      [74, 4], [79, 4], [83, 4], [0, 2], [71, 1], [74, 1],
+    ];
+
+    const bars: { bass: [number, number, number, number]; chord: [number, number, number, number] }[] = [
+      // Section A
+      { bass: [48, 55, 60, 55], chord: [60, 64, 67, 72] },
+      { bass: [47, 55, 59, 55], chord: [59, 62, 67, 71] },
+      { bass: [45, 52, 57, 52], chord: [57, 60, 64, 67] },
+      { bass: [43, 52, 55, 50], chord: [55, 59, 64, 67] },
+      { bass: [41, 48, 53, 48], chord: [57, 60, 65, 69] },
+      { bass: [40, 48, 52, 48], chord: [55, 60, 64, 67] },
+      { bass: [50, 57, 62, 53], chord: [57, 60, 62, 65] },
+      { bass: [43, 50, 55, 47], chord: [55, 59, 62, 65] },
+      // Section A'
+      { bass: [48, 55, 60, 55], chord: [60, 64, 67, 72] },
+      { bass: [47, 55, 59, 55], chord: [59, 62, 67, 71] },
+      { bass: [45, 52, 57, 52], chord: [57, 60, 64, 67] },
+      { bass: [43, 52, 55, 50], chord: [55, 59, 64, 67] },
+      { bass: [41, 48, 53, 50], chord: [57, 60, 65, 69] },
+      { bass: [43, 50, 55, 47], chord: [55, 59, 62, 65] },
+      { bass: [48, 55, 52, 55], chord: [60, 64, 67, 72] },
+      { bass: [48, 52, 55, 43], chord: [60, 64, 67, 72] },
+      // Section B
+      { bass: [41, 48, 53, 48], chord: [57, 60, 65, 69] },
+      { bass: [43, 50, 55, 50], chord: [59, 62, 67, 71] },
+      { bass: [40, 47, 52, 47], chord: [55, 59, 64, 67] },
+      { bass: [45, 52, 57, 52], chord: [57, 60, 64, 69] },
+      { bass: [50, 57, 53, 57], chord: [57, 60, 62, 65] },
+      { bass: [43, 50, 55, 47], chord: [55, 59, 62, 65] },
+      { bass: [48, 55, 60, 55], chord: [60, 64, 67, 72] },
+      { bass: [48, 55, 58, 52], chord: [58, 60, 64, 67] },
+      // Section C
+      { bass: [41, 48, 53, 48], chord: [57, 60, 65, 69] },
+      { bass: [41, 48, 53, 44], chord: [56, 60, 65, 68] },
+      { bass: [40, 48, 55, 52], chord: [55, 60, 64, 67] },
+      { bass: [45, 52, 55, 49], chord: [55, 57, 61, 64] },
+      { bass: [50, 57, 53, 57], chord: [57, 60, 62, 65] },
+      { bass: [43, 50, 55, 47], chord: [55, 59, 62, 65] },
+      { bass: [48, 55, 60, 55], chord: [60, 64, 67, 72] },
+      { bass: [43, 50, 55, 47], chord: [55, 59, 62, 65] },
+    ];
+
+    const leadMap = new Map<number, { note: number; dur: number }>();
+    let cur = 0;
+    for (const [note, dur] of leadPhrases) {
+      if (note > 0) leadMap.set(cur, { note, dur });
+      cur += dur;
+    }
+    const totalSteps = cur; // 512
+    const stepDur = 60 / 126 / 4; // 126 BPM, 16th-note resolution
+    // Balanced BGM volume so weapon SFX remain crisp during combat & cozy in lobby
+    const masterScale = track === 'lobby' ? 0.34 : 0.28;
+    const arpPat = [0, 1, 2, 3, 2, 1, 3, 2];
+    const stabMap: Record<number, number> = { 2: 1, 6: 2, 10: 3, 14: 2 };
+
+    this.activeTrack = track;
+    this.bgmStep = 0;
+    this.nextBgmNoteTime = ctx.currentTime + 0.06;
+
+    this.bgmTimer = window.setInterval(() => {
+      if (this.bgmMuted || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      if (this.nextBgmNoteTime < now - 0.15) {
+        this.nextBgmNoteTime = now + 0.04;
+      }
+
+      while (this.nextBgmNoteTime < now + 0.14) {
+        const s = this.bgmStep % totalSteps;
+        const t = this.nextBgmNoteTime;
+        const bar = Math.floor(s / 16) % 32;
+        const sub = s % 16;
+        const info = bars[bar];
+
+        // 1. Bright 25% Duty Square Wave Lead
+        const leadEv = leadMap.get(s);
+        if (leadEv) {
+          const freq = midiToFreq(leadEv.note);
+          const dur = leadEv.dur * stepDur * 0.9;
+          const osc = this.ctx.createOscillator();
+          osc.setPeriodicWave(pulse25);
+          osc.frequency.setValueAtTime(freq, t);
+          const g = this.ctx.createGain();
+          const peak = 0.16 * masterScale;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(peak, t + 0.007);
+          g.gain.exponentialRampToValueAtTime(peak * 0.65, t + Math.min(dur * 0.55, 0.16));
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.015);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.025);
+        }
+
+        // 2. Interweaving 12.5% Duty Square Wave Counter-Harmony / Arpeggio
+        const isChorus = bar >= 16;
+        let cMidi = 0;
+        let cDurSteps = 1.6;
+        let cVol = 0.072;
+        if (!isChorus) {
+          if (sub in stabMap) {
+            cMidi = info.chord[stabMap[sub]];
+            cDurSteps = 1.4;
+            cVol = 0.07;
+          } else if (sub === 0 || sub === 8) {
+            cMidi = info.chord[0];
+            cDurSteps = 1.2;
+            cVol = 0.052;
+          }
+        } else if (sub % 2 === 0) {
+          cMidi = info.chord[arpPat[sub / 2]];
+          cDurSteps = 1.8;
+          cVol = 0.075;
+        }
+        if (cMidi > 0) {
+          const dur = cDurSteps * stepDur;
+          const osc = this.ctx.createOscillator();
+          osc.setPeriodicWave(pulse125);
+          osc.frequency.setValueAtTime(midiToFreq(cMidi), t);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(cVol * masterScale, t + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.02);
+        }
+
+        // 3. Bouncy Walking Triangle Wave Bass
+        let bMidi = 0;
+        let bDurSteps = 2.0;
+        if (sub === 0) { bMidi = info.bass[0]; bDurSteps = 4.5; }
+        else if (sub === 6) { bMidi = info.bass[1]; bDurSteps = 1.9; }
+        else if (sub === 8) { bMidi = info.bass[2]; bDurSteps = 3.5; }
+        else if (sub === 12) { bMidi = info.bass[1]; bDurSteps = 1.8; }
+        else if (sub === 14) { bMidi = info.bass[3]; bDurSteps = 1.9; }
+        if (bMidi > 0) {
+          const dur = bDurSteps * stepDur;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(midiToFreq(bMidi), t);
+          const g = this.ctx.createGain();
+          const peak = 0.26 * masterScale;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(peak, t + 0.008);
+          g.gain.setValueAtTime(peak * 0.88, t + dur * 0.72);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.02);
+        }
+
+        // 4. Crisp Chiptune Percussion
+        if (sub === 0 || sub === 8 || (bar >= 8 && sub === 10)) {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(sub === 0 ? 155 : 130, t);
+          osc.frequency.exponentialRampToValueAtTime(42, t + 0.075);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime((sub === 10 ? 0.11 : 0.18) * masterScale, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.09);
+        }
+        if (sub === 4 || sub === 12) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = noiseBuf;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2400, t);
+          bp.Q.setValueAtTime(0.9, t);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.07 * masterScale, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(this.ctx.destination);
+          src.start(t);
+          src.stop(t + 0.075);
+        } else if (sub === 2 || sub === 6 || sub === 14) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = noiseBuf;
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(6000, t);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.03 * masterScale, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+          src.connect(hp);
+          hp.connect(g);
+          g.connect(this.ctx.destination);
+          src.start(t);
+          src.stop(t + 0.035);
+        }
+
+        this.nextBgmNoteTime += stepDur;
+        this.bgmStep = (this.bgmStep + 1) % totalSteps;
+      }
+    }, 25);
+  }
+
+  private startBgmTrack(track: Season | 'boss' | 'lobby') {
     this.stopBgm(false);
     if (this.bgmMuted) return;
+
+    // Use our newly composed 《陽光新手村 · Sunny Starter Village》 for Lobby & Spring Town!
+    if (track === 'lobby' || track === 'spring') {
+      this.startSunnyVillageBgm(track);
+      return;
+    }
+
+    this.activeTrack = track;
 
     type BgmSong = {
       tempoMs: number;
@@ -663,9 +986,12 @@ class SoundEngine {
       window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
+    this.activeTrack = null;
+    this.nextBgmNoteTime = 0;
     if (clearSeason) {
       this.currentSeason = null;
       this.isBossBgm = false;
+      this.isLobbyBgm = false;
     }
   }
 
@@ -682,6 +1008,8 @@ class SoundEngine {
       this.startBgmTrack('boss');
     } else if (this.currentSeason) {
       this.startBgmTrack(this.currentSeason);
+    } else if (this.isLobbyBgm) {
+      this.startBgmTrack('lobby');
     }
     return this.bgmMuted;
   }

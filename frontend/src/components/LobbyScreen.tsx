@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { equipSkin, unlockSkin } from '../api';
 import { soundEngine } from '../game/audio';
 import {
@@ -69,6 +69,18 @@ export const LobbyScreen: React.FC<Props> = ({
   const [selectedLayout, setSelectedLayout] = useState<MapLayoutChoice>('random');
   const [bgmMuted, setBgmMuted] = useState(soundEngine.bgmMuted);
   const [sfxMuted, setSfxMuted] = useState(soundEngine.sfxMuted);
+
+  useEffect(() => {
+    soundEngine.setLobbyBgm(true);
+    const unlock = () => soundEngine.unlockAudio();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      soundEngine.setLobbyBgm(false);
+    };
+  }, []);
 
   const toggleCalamity = (id: CalamityId) => {
     setSelectedCalamities((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
